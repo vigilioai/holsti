@@ -64,13 +64,18 @@ ls -l "$OUT/intake" "$OUT/vllm-gate" ts/dist/bundle/*.mjs \
 
 if [ "${IMAGES:-0}" = "1" ]; then
   step "images"
-  # Only the embedding runtime is installed into the image; everything else
-  # is already inside the bundles. The model is cached now so that pods
-  # need no egress.
+  # Only what the bundles cannot contain is installed into the image: the
+  # embedding runtime, and three packages that @google/adk loads by a name
+  # it computes at run time (toA2a needs express and the A2A server,
+  # MCPToolset the MCP client), which a bundler cannot see. Without them
+  # the reason pod stops at start with: toA2a requires the optional peer
+  # dependency "express". The versions are the ones in ts/package-lock.json.
+  # The model is cached now so that pods need no egress.
   RT=dist/runtime
   rm -rf "$RT" && mkdir -p "$RT"
   (cd "$RT" && npm init -y >/dev/null && npm install --no-audit --no-fund \
-    --loglevel=error --omit=dev @huggingface/transformers@4.3.2)
+    --loglevel=error --omit=dev @huggingface/transformers@4.3.2 \
+    express@5.3.0 @a2a-js/sdk@0.3.14 @modelcontextprotocol/sdk@1.32.2)
   (cd "$RT" && node --input-type=module -e '
     const t = await import("@huggingface/transformers");
     await t.pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2",

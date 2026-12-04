@@ -1,0 +1,21 @@
+{
+ "measured": "2026-12-04 00:45 +08:00 on lab28",
+ "command": "scripts/55-incluster-check.sh (output kept on lab28 as bench/results/incluster.json; these are the fields printed there)",
+ "code": {
+  "holsti": "1.0.0, the GitHub clone",
+  "changed": "deploy/k8s/20-llm.yaml: --quantization=fp8 added"
+ },
+ "pods_ready": "6 of 7",
+ "not_ready": "reason (CrashLoopBackOff: the image has no express, which @google/adk toA2a loads at run time)",
+ "all_ready": false,
+ "fault": "crash-config",
+ "handled": true,
+ "seconds_from_injection_to_record": 6.2,
+ "netpol_enforced": true,
+ "vllm": {
+  "image": "vllm/vllm-openai:latest",
+  "resolved_to": "v0.34.0",
+  "digest": "sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1",
+  "how_resolved": "Docker Hub tags API on 2026-12-04: latest and v0.34.0 share this digest; latest was last pushed 2026-11-16, before the image was pulled on 2026-12-03"
+ }
+}

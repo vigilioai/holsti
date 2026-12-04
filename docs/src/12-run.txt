@@ -35,6 +35,8 @@ python3 docs/build_tutorial.py
 scripts/15-fetch-model.sh
 GPU=1 scripts/20-deploy.sh
 scripts/55-incluster-check.sh > bench/results/incluster.json
+kubectl -n oncall port-forward deploy/llm 8000:8000 8080:8080 &
+scripts/63-bench-vllm-prefix.sh
 @end
 
 Steps 0 to 4 need no GPU. Step 3 is the configuration every reflex-path number in this tutorial was measured in: the agents as local processes that reach a real cluster through the ServiceAccount's identity. After step 4 the generated page shows your machine's numbers in the benchmark, scenario and door tables, and the generator stops if a result file is missing.
@@ -47,17 +49,27 @@ A release is one version number for the whole repository. <code>scripts/80-relea
 
 The first sentence of this page's opening paragraph is the repository's About text on GitHub, the one edited in the box on the repository's front page. <code>docs/about.txt</code> keeps a copy, so that a build needs no network and the same sources always give the same page. <code>python3 docs/build_tutorial.py --sync-about</code> refreshes the copy from the GitHub API before it builds; <code>.github/workflows/about.yml</code> does the same once a day, or when started by hand, and commits the copy and the page if the text has changed, and the check on every push warns when the two differ. A release page keeps the text it was built with, because a label names exactly one page; the next release carries the new text.
 
-Step 2 changes the machine, so the script refuses to run without <code>YES=1</code>. Read it first. It was written from the k3s documentation, and the test cluster for this tutorial was started by hand from the same k3s release, not by that script.
+Step 2 changes the machine, so the script refuses to run without <code>YES=1</code>. Read it first. It was written from the k3s documentation. The test cluster for this tutorial was started by hand from the same k3s release; the GPU host's cluster was started by the script, and its first run stopped with <code>error: no matching resources found</code>, because it waited for the node to become ready before the node had registered. Version 1.0.1 waits for the node to appear first.
 
 ### s-gpu-first | The first hour with the GPU
 
-This section is the path inside the cluster. ((s-gpu-remote)) answers the same three questions without one, from another machine. Three questions should be answered in this order, because each one decides whether the next is worth asking.
+This section is the path inside the cluster. ((s-gpu-remote)) answers the same three questions without one, from another machine. Three questions should be answered in this order, because each one decides whether the next is worth asking. The answers below were measured on a machine with an {{R.lfit.host.gpu.replace("NVIDIA GeForce ", "")}} ({{R.lfit.host.gpu_memory_mib // 1024}} GB) and NVIDIA driver {{R.lfit.host.driver}}, running version 1.0.0 as published with one flag added, the FP8 one below. The four result files, <code>bench/results/gpu-vllm-fit.json</code>, <code>gpu-vllm-prefix.json</code>, <code>gpu-reason-novel.json</code> and <code>gpu-incluster.json</code>, each say how they were measured.
 
-Does it fit and start? After <code>GPU=1 scripts/20-deploy.sh</code>, watch <code>kubectl -n oncall get pods -w</code> and <code>nvidia-smi</code>. The pod has fifteen minutes to become ready. If vLLM stops with an out-of-memory error, lower <code>--max-model-len</code> or <code>--max-num-seqs</code> in <code>deploy/k8s/20-llm.yaml</code>; the values there were calculated for 12 GB, not observed.
+Does it fit and start? Check the driver before anything else. The vLLM image is built on CUDA 13, which needs driver 580 or newer, and under driver {{R.lfit.driver_570.driver}} vLLM stopped at once with <code>Error 804: forward compatibility was attempted on non supported HW</code>. <code>scripts/00-prereqs.sh</code> checks the version. After <code>GPU=1 scripts/20-deploy.sh</code>, watch <code>kubectl -n oncall get pods -w</code> and <code>nvidia-smi</code>. The pod has fifteen minutes to become ready. Version 1.0.0 loaded the weights in bf16 and did not start on this card: {{R.lfit.bf16_as_shipped.kv_cache_available_gib}} GiB was left for the [[kv-cache|KV cache]], one request of 16,384 tokens needs {{R.lfit.bf16_as_shipped.kv_cache_needed_gib}} GiB, and vLLM stopped with {{R.lfit.bf16_as_shipped.estimated_max_model_len|,}} tokens as its estimate of the longest context that would fit. With <code>--quantization=fp8</code> the weights take {{R.lfit.fp8.weights_gib}} GiB and the cache gets {{R.lfit.fp8.kv_cache_gib}} GiB, room for {{R.lfit.fp8.kv_cache_tokens|,}} tokens or {{R.lfit.fp8.max_concurrency_at_16384}} requests of the full 16,384 at once. The pod was ready {{R.lfit.fp8.start_to_ready_sec|.0f}} s after its container started, with the weights already on disk.
 
-Does the model call tools? Run <code>scripts/30-inject.sh novel</code> and read the swarm's record. The <code>reasonAnswer</code> should be a diagnosis that quotes the license error, and the reason agent's log should show calls to <code>load_skill</code>, <code>pod_logs</code> and <code>rollout_history</code>. If the answer contains tool calls as text, the parser flags do not match the model.
+Does the model call tools? Run <code>scripts/30-inject.sh novel</code> and read the swarm's record. The <code>reasonAnswer</code> should be a diagnosis that quotes the license error, and the reason agent's log, <code>kubectl -n oncall logs deploy/reason</code>, should show one <code>tool</code> line per call, among them <code>load_skill</code>, <code>pod_logs</code> and <code>rollout_history</code>. If the answer contains tool calls as text, the parser flags do not match the model. On the GPU host the diagnosis quoted the license error, and vLLM finished {{R.lreason.vllm_requests_during_run.finished_stop.after - R.lreason.vllm_requests_during_run.finished_stop.before}} requests for it (((s-reason-run))). That run used the agents as local processes, <code>scripts/40-dev-up.sh</code> and then <code>scripts/50-eval.sh novel</code>, because the reason pod of version 1.0.0 could not start (((s-reason-serve))). Its log showed no tool calls: ADK writes its line for a tool call at debug level, below its default, and version 1.0.1 adds a line of its own (((s-reason-role))).
 
-Is the prefix cache being fed? <code>scripts/63-bench-vllm-prefix.sh</code> plays a session with shuffled tools directly and through the gateway and prints vLLM's own cache counters for each. The gateway's worth is the difference between those two hit rates.
+Is the prefix cache being fed? <code>scripts/63-bench-vllm-prefix.sh</code> plays a session with shuffled tools directly and through the gateway and prints vLLM's own cache counters for each. It talks to ports 8000 and 8080 on the local machine, so forward both from the pod first: <code>kubectl -n oncall port-forward deploy/llm 8000:8000 8080:8080</code>. The gateway's worth is the difference between the two hit rates.
+
+@py
+emit(table(["Path", "Prompt tokens", "From cache", "Hit rate", "Median request s", "Session s"],
+           [(s.path, f"{s.prompt_tokens_queried:,.0f}", f"{s.prompt_tokens_from_cache:,.0f}", f"{s.hit_rate_pct}%", f"{s.median_request_s}", f"{s.wall_s}") for s in R.lprefix.sessions],
+           num=(1, 2, 3, 4, 5), caption="bench/results/gpu-vllm-prefix.json: vLLM's own prefix-cache counters for the same twelve-turn session with shuffled tools, straight to vLLM and through the gateway."))
+@end
+
+Through the gateway {{R.lprefix.sessions[1].hit_rate_pct}} % of the prompt tokens came from vLLM's cache, against {{R.lprefix.sessions[0].hit_rate_pct|.1f}} % directly. The gateway's own count for this client is higher, {{R.gate.prefix[1].shared_canonical_pct}} % (((s-prefix))), because the two are different measures: the gateway counts bytes that repeat the previous turn, vLLM counts prompt tokens it took from its cache, and the first turn of a session has nothing in the cache to take.
+
+With the rest of the system as pods, <code>scripts/55-incluster-check.sh</code> found {{R.lincl.pods_ready}} pods ready, the reason pod being the one that could not start. It injected <code>{{R.lincl.fault}}</code>, which the pods handled in {{R.lincl.seconds_from_injection_to_record}} s from injection to finished record, and the network policies were enforced.
 
 ### s-gpu-remote | The GPU jobs, started from another machine
 
@@ -272,31 +284,26 @@ Two dispatcher pods were running. One of them holds the Lease named after the wo
 ### s-not-run | What was not run
 
 @py
+slurm_or_docker = inline("<code>scripts/gpu/slurm.sh llm</code> (((s-gpu-slurm))), or <code>scripts/gpu/run.sh llm</code>")
 rows = [
-] + ([] if R.gfit else [
- ("vLLM with Qwen3.5-4B on a 12 GB card: start time, memory fit, tool calling", "no GPU on the test machine", inline("<code>scripts/gpu/slurm.sh llm</code> (((s-gpu-slurm))), or <code>scripts/gpu/run.sh llm</code>")),
-]) + ([] if R.greason else [
- ("A real language model's judgement in the reason path", "the model was a scripted stand-in", inline("<code>scripts/gpu/slurm.sh llm</code> (((s-gpu-slurm))), or <code>scripts/gpu/run.sh llm</code>")),
-]) + ([] if R.gprefix else [
- ("The gateway's effect on vLLM's prefix cache, in vLLM's counters", "needs vLLM", inline("<code>scripts/gpu/slurm.sh llm</code> (((s-gpu-slurm))), or <code>scripts/gpu/run.sh llm</code>")),
+] + ([] if R.greason else [
+ ("The reason path on the real model more than once, with checks on each answer", inline("one run on the GPU host (((s-reason-run)))"), slurm_or_docker),
+]) + ([] if R.gfit else [
+ ("vLLM's decoding speed, and how often its tool calls come back structured", "the GPU host measured start, memory and one agent run", slurm_or_docker),
 ]) + ([] if R.gdec else [
- ("The decision model on a GPU", "no GPU on the test machine", inline("<code>scripts/gpu/slurm.sh von</code> (((s-gpu-slurm))), or <code>scripts/gpu/run.sh von</code>")),
+ ("The decision model on a GPU", "no GPU on the test machine; on the GPU host the card held vLLM and the decision model ran on the CPU", inline("<code>scripts/gpu/slurm.sh von</code> (((s-gpu-slurm))), or <code>scripts/gpu/run.sh von</code>")),
 ]) + [
 ] + ([] if (R.genv and R.genv.runner == "slurm") else [
  ("The GPU host's switch: its systemd units, the jobs' cgroups, the GPU as a Slurm resource, k3s", "the test machine has neither systemd nor a GPU", inline("<code>scripts/gpu/slurm.sh check</code>, then <code>switch</code> (((s-gpu-slurm)))")),
 ]) + [
- ("vLLM as the cluster's pod: the NVIDIA runtime class and the GPU in Kubernetes", "the GPU jobs run vLLM as a Slurm job or under Docker on the GPU host, not in a cluster", "<code>GPU=1 scripts/20-deploy.sh</code>, then the three questions of the first hour with the GPU"),
  ("Cold starts on AWS Lambda itself", "needs an AWS account; creates billable resources", "<code>YES=1 scripts/72-sam-aws-coldstart.sh</code>"),
- ("<code>scripts/10-k3s-up.sh</code>", "installs a system service", "read it, then <code>YES=1 scripts/10-k3s-up.sh</code>"),
  ("The Qdrant branch of the vector store", "not needed at 40 chunks", "set <code>QDRANT_URL</code>, rerun ingest and <code>scripts/60-bench.sh chunking</code>"),
  ("The decision model under OpenVINO, as its model card benchmarks it", "stock PyTorch was used", "the model card's instructions"),
 ]
 if R.incluster:
-    rows.append(("All fourteen scenarios, and the reason path, with the agents as pods", "in-cluster, one fault was injected and checked; the scenarios ran with local processes, and the reason path needs the vLLM pod", "<code>GPU=1 scripts/20-deploy.sh</code>, then <code>scripts/30-inject.sh</code> for each fault"))
+    rows.append(("All fourteen scenarios, and the reason path, with the agents as pods", "in-cluster, one fault was injected and checked; the scenarios ran with local processes", "<code>scripts/30-inject.sh</code> for each fault"))
 else:
-    rows.append(("The agents and the decision model as pods, and NetworkPolicy enforcement", "the manifests passed a server-side dry run only", "<code>scripts/20-deploy.sh</code>, then <code>scripts/55-incluster-check.sh</code>"))
-    if not (R.rehearsal and R.rehearsal.exit == 0):
-        rows.append(("The decision model's container image", "its build downloads PyTorch, and the image builder on the test machine has no outbound network; the build was attempted and stopped at that step", "<code>docker build -f deploy/docker/decision.Dockerfile -t holsti-decision:1.0 .</code>"))
+    rows.append(("This version as pods, the reason pod among them, and all fourteen scenarios in the cluster", inline("the pods were measured with version 1.0.0, whose reason pod could not start (((s-gpu-first)))"), "<code>GPU=1 scripts/20-deploy.sh</code>, <code>scripts/55-incluster-check.sh</code>, then <code>scripts/30-inject.sh</code> for each fault"))
 emit(table(["Not run", "Why", "How to close the gap"], rows))
 @end
 

@@ -64,7 +64,7 @@ if [ -n "$HOLSTI_COMMIT" ] && [ -n "$(git status --porcelain 2>/dev/null)" ]; th
   HOLSTI_COMMIT="$HOLSTI_COMMIT with uncommitted changes"
 fi
 DOCKER_SERVER="$(docker version --format '{{.Server.Version}}')"
-VLLM_IMAGE="${VLLM_IMAGE:-vllm/vllm-openai:latest}"
+VLLM_IMAGE="${VLLM_IMAGE:-vllm/vllm-openai:v0.34.0}"
 VLLM_IMAGE_DIGEST=""
 export HOLSTI_VERSION HOLSTI_COMMIT DOCKER_SERVER VLLM_IMAGE VLLM_IMAGE_DIGEST
 say "GPU host $GPU_HOST, Docker $DOCKER_SERVER, Holsti $HOLSTI_VERSION"

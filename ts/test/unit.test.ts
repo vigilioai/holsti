@@ -30,6 +30,15 @@ import {
   SENTINEL,
   describeAlarm,
 } from "../src/swarm/sentinel.js";
+import {
+  BaseLlm,
+  FunctionTool,
+  InMemoryRunner,
+  LlmAgent,
+  type BaseLlmConnection,
+  type LlmResponse,
+} from "@google/adk";
+import { logToolCall } from "../src/reason/agent.js";
 
 const evidence = (over: Partial<Evidence> = {}): Evidence => ({
   namespace: "trading",
@@ -526,4 +535,79 @@ test("policy: a calibrated runbook's own floor replaces the global one", () => {
     0.1,
   );
   assert.equal(w.action, "rollout_undo");
+});
+
+test("reason: every tool call is logged by name before it runs", async () => {
+  // A scripted model: one call to pod_logs, then an answer.
+  class Scripted extends BaseLlm {
+    private turn = 0;
+    constructor() {
+      super({ model: "scripted" });
+    }
+    override async *generateContentAsync(): AsyncGenerator<
+      LlmResponse,
+      void
+    > {
+      yield this.turn++ === 0
+        ? {
+            content: {
+              role: "model",
+              parts: [
+                {
+                  functionCall: {
+                    id: "c1",
+                    name: "pod_logs",
+                    args: { pod: "p" },
+                  },
+                },
+              ],
+            },
+          }
+        : { content: { role: "model", parts: [{ text: "DIAGNOSIS: x" }] } };
+    }
+    override async connect(): Promise<BaseLlmConnection> {
+      throw new Error("no live sessions");
+    }
+  }
+  let ran = 0;
+  const agent = new LlmAgent({
+    name: "reasoner",
+    model: new Scripted(),
+    instruction: "x",
+    beforeToolCallback: logToolCall,
+    tools: [
+      new FunctionTool({
+        name: "pod_logs",
+        description: "log of a pod",
+        execute: async () => {
+          ran++;
+          return { log: "x" };
+        },
+      }),
+    ],
+  });
+  const runner = new InMemoryRunner({ agent, appName: "t" });
+  const s = await runner.sessionService.createSession({
+    appName: "t",
+    userId: "u",
+  });
+  const lines: string[] = [];
+  const stderr = console.error;
+  console.error = (...a: unknown[]) => lines.push(a.join(" "));
+  try {
+    for await (const _ of runner.runAsync({
+      userId: "u",
+      sessionId: s.id,
+      newMessage: { role: "user", parts: [{ text: "go" }] },
+    })) {
+      /* the events are not needed, only the log */
+    }
+  } finally {
+    console.error = stderr;
+  }
+  assert.equal(ran, 1);
+  assert.deepEqual(
+    lines.filter((l) => l.startsWith("tool ")),
+    ["tool pod_logs"],
+  );
 });

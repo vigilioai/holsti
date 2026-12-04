@@ -4,7 +4,7 @@
 
 A function platform earns its keep when instances start fast and hold nothing. A language model server is the opposite on both counts. Starting one means reading gigabytes of weights and placing them on a GPU, and the instance that results holds something valuable: the [[kv-cache|cache]] of computation for prompts it has already seen. An instance that scales to zero pays the load again and returns with that cache empty.
 
-No GPU was available for this tutorial, so there is no measured load time for [[vllm|vLLM]] here. The nearest measured fact is the decision model in ((s-cpu-only)): a model one tenth the size, on CPU, needed {{R.vonw.first_decision_ms / 1000|.0f}} s to give its first answer with warm disks and {{R.von.first_decision_ms / 1000|.0f}} s with cold ones. The manifest in ((s-vllm-flags)) gives the vLLM pod fifteen minutes to read its weights and place them on the GPU. A request cannot wait for any of that. So the model is one long-running pod, and the engineering goes into making each request to it as cheap as possible.
+On the GPU host of ((s-gpu-first)), an {{R.lfit.host.gpu.replace("NVIDIA GeForce ", "")}}, the [[vllm|vLLM]] pod was ready {{R.lfit.fp8.start_to_ready_sec|.0f}} s after its container started, with the weights already on local disk and a startup probe that looks every 10 s. Placing the {{R.lfit.fp8.weights_gib}} GiB of weights on the card took {{R.lfit.fp8.weights_load_sec|.1f}} s of that; the rest was vLLM preparing its engine and its server, and the probe's next look. For comparison, the decision model in ((s-cpu-only)), a model one tenth the size on CPU, needed {{R.vonw.first_decision_ms / 1000|.0f}} s to give its first answer with warm disks and {{R.von.first_decision_ms / 1000|.0f}} s with cold ones. The manifest in ((s-vllm-flags)) gives the vLLM pod fifteen minutes. A request cannot wait for any of that. So the model is one long-running pod, and the engineering goes into making each request to it as cheap as possible.
 
 ### s-agent-traffic | What an agent sends
 
@@ -30,7 +30,7 @@ The second client sends the same content, but it lists its tools in a different 
 
 The third client puts the current time into its system prompt, a habit copied from chat applications. Half of each prompt is lost, {{R.gate.prefix[2].shared_as_sent_pct}} % remains, and canonicalisation cannot help ({{R.gate.prefix[2].shared_canonical_pct}} %), because the content itself changed. This one has to be fixed in the client, which is why the reason agent's instruction in ((s-reason-role)) contains nothing that varies.
 
-These percentages are bytes of the request, counted at the gateway. They show what a prefix cache is offered, not what vLLM's cache then does with it. The second measurement needs a GPU; <code>scripts/63-bench-vllm-prefix.sh</code> plays the shuffling client directly and through the gateway and reads vLLM's own <code>prefix_cache_queries</code> and <code>prefix_cache_hits</code> counters. It is listed in ((s-not-run)).
+These percentages are bytes of the request, counted at the gateway. They show what a prefix cache is offered, not what vLLM's cache then does with it. The second measurement needs a GPU: <code>scripts/63-bench-vllm-prefix.sh</code> plays the shuffling client directly and through the gateway and reads vLLM's own <code>prefix_cache_queries</code> and <code>prefix_cache_hits</code> counters. On the card of ((s-gpu-first)), {{R.lprefix.sessions[1].hit_rate_pct}} % of the prompt tokens came from vLLM's cache through the gateway and {{R.lprefix.sessions[0].hit_rate_pct|.1f}} % directly, and the twelve turns took {{R.lprefix.sessions[1].wall_s}} s instead of {{R.lprefix.sessions[0].wall_s}}.
 
 ### s-gate | The gateway
 
@@ -140,19 +140,23 @@ A proxy with these four functions could be written in TypeScript. None was built
 @code deploy/k8s/20-llm.yaml :: - name: vllm :: VLLM_USE_RUST_FRONTEND
 
 <dl class="walk">
+<dt><code>image: vllm/vllm-openai:v0.34.0</code></dt>
+<dd>The vLLM release this pod was measured with. Version 1.0.0 of this manifest named <code>latest</code>, which was this release when the GPU host pulled it and moves on with every new one. The image is built on CUDA 13, so the host needs NVIDIA driver 580 or newer.</dd>
 <dt><code>Qwen/Qwen3.5-4B</code> with <code>--trust-remote-code</code>, <code>--enable-auto-tool-choice</code>, <code>--tool-call-parser=qwen3_coder</code>, <code>--reasoning-parser=qwen3</code></dt>
 <dd>The model and the flags that vLLM's published recipe for it prescribes. The two parser flags matter to an agent: without the tool-call parser the model's tool requests come back as text inside the message and the agent loop never sees a call.</dd>
 <dt><code>--max-model-len=16384</code></dt>
-<dd>The recipe asks for a 16 GB GPU to serve the model's full context window. On a 12 GB card the context is capped so that the cache for in-flight requests fits beside the weights. An incident conversation with a skill, five tool schemas and a few log tails is a few thousand tokens, so the cap costs nothing here.</dd>
-<dt><code>--gpu-memory-utilization=0.92</code> and <code>--max-num-seqs=8</code></dt>
-<dd>How much of the card vLLM may take, and how many requests it processes at once. The second number is the gateway's admission limit.</dd>
+<dd>The recipe asks for a 16 GB GPU to serve the model's full context window. On a 12 GB card the context is capped, and vLLM refuses to start unless the cache holds at least one request of that length. An incident conversation with a skill, five tool schemas and a few log tails is a few thousand tokens, so the cap costs nothing here.</dd>
+<dt><code>--gpu-memory-utilization=0.92</code> and <code>--quantization=fp8</code></dt>
+<dd>How much of the card vLLM may take, and most of the weights stored in 8 bits instead of 16. Without the second flag this pod did not start on the RTX 3060: the weights left {{R.lfit.bf16_as_shipped.kv_cache_available_gib}} GiB for the cache and one request of 16,384 tokens needs {{R.lfit.bf16_as_shipped.kv_cache_needed_gib}}. With it the weights take {{R.lfit.fp8.weights_gib}} GiB and the cache {{R.lfit.fp8.kv_cache_gib}} GiB, {{R.lfit.fp8.kv_cache_tokens|,}} tokens. An Ampere card such as this one has no FP8 arithmetic, so vLLM keeps only the stored weights in FP8 and computes in 16 bits. Whether the answers changed was not measured against bf16, which never started on this card.</dd>
+<dt><code>--max-num-seqs=8</code></dt>
+<dd>How many requests vLLM processes at once, the same number as the gateway's admission limit. The cache holds {{R.lfit.fp8.max_concurrency_at_16384}} requests of the full 16,384 tokens; eight fit when each stays under {{R.lfit.fp8.kv_cache_tokens // 8|,}} tokens.</dd>
 <dt><code>--default-chat-template-kwargs={"enable_thinking": false}</code></dt>
 <dd>Turns off the model's thinking phase by default. A triage summary does not need it and every thinking token is latency. The argument is quoted in the YAML because an unquoted value that starts with a brace is parsed as a mapping, not a string; the first version of this manifest failed validation for exactly that reason.</dd>
 <dt><code>VLLM_USE_RUST_FRONTEND=1</code></dt>
 <dd>Set by the same recipe, which does not explain it. By its name it selects a Rust implementation of vLLM's request front end. It is here because the recipe was written and tested with it.</dd>
 </dl>
 
-Every line of that listing is a transcription of documentation and a calculation, not an observation. Whether this model with a 16,384 token context and eight sequences fits in 12 GB, and how fast it answers, has to be measured on the card. The manifest was validated against a live API server with a server-side dry run, which proves that Kubernetes accepts it and nothing more.
+Version 1.0.0 of this listing was a transcription of documentation and a calculation, validated against a live API server with a server-side dry run, which proves that Kubernetes accepts a manifest and nothing more. On the card the calculation was wrong in bf16, and the image needed a newer driver than the host had. This version is the one that ran: the image tag and <code>--quantization=fp8</code> are what changed, and ((s-gpu-first)) has the measurements.
 
 ### s-quiz-vllm | Check
 
@@ -173,4 +177,8 @@ Every line of that listing is a transcription of documentation and a calculation
 + So that a cached reply is only returned to a caller with the same credential as the one whose request produced it :: Without it, anyone who could reach the gateway could read answers to requests they were not authorised to make, by repeating them.
 - Because vLLM requires it :: vLLM knows nothing about the gateway's cache.
 - To make the hash longer :: The key is 64 bits either way.
+? In bf16 vLLM refused to start on the 12 GB card. With <code>--quantization=fp8</code> it started with {{R.lfit.fp8.kv_cache_gib}} GiB of cache. Where did that memory come from?
+- FP8 stores the cache in 8 bits :: That is a separate setting, <code>--kv-cache-dtype</code>. This flag quantizes the weights.
++ From the weights: the cache gets what is left of vLLM's share of the card after the weights and the working memory, and FP8 weights take fewer bytes :: The cache is the remainder, so shrinking the largest fixed item grows it. Here it went from {{R.lfit.bf16_as_shipped.kv_cache_available_gib}} to {{R.lfit.fp8.kv_cache_gib}} GiB.
+- FP8 shortened the context :: The context stayed at 16,384 tokens; keeping it was the point.
 @end

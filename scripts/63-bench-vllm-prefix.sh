@@ -4,13 +4,19 @@
 # Sends the same 12-turn agent session twice, straight to vLLM and through the
 # gate, with a client that shuffles tool order and JSON keys on every turn.
 #   VLLM=http://127.0.0.1:8000 GATE=http://127.0.0.1:8080 MODEL=Qwen/Qwen3.5-4B scripts/63-bench-vllm-prefix.sh
+# With vLLM in the cluster, forward both ports from its pod first:
+#   kubectl -n oncall port-forward deploy/llm 8000:8000 8080:8080
 set -euo pipefail
 VLLM="${VLLM:-http://127.0.0.1:8000}"; GATE="${GATE:-http://127.0.0.1:8080}"; MODEL="${MODEL:-Qwen/Qwen3.5-4B}"
 python3 - "$VLLM" "$GATE" "$MODEL" <<'PY'
 import json, random, sys, time, urllib.request
 vllm, gate, model = sys.argv[1:4]
 def counters():
-    text = urllib.request.urlopen(vllm + "/metrics").read().decode()
+    try:
+        text = urllib.request.urlopen(vllm + "/metrics").read().decode()
+    except OSError as e:
+        sys.exit(f"no vLLM at {vllm} ({e}); with vLLM in the cluster, forward its ports first:\n"
+                 "  kubectl -n oncall port-forward deploy/llm 8000:8000 8080:8080")
     def get(name):
         # The counter itself, with or without the _total suffix; never its _created twin.
         found = [float(l.rsplit(" ", 1)[1]) for l in text.splitlines()

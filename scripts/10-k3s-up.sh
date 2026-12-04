@@ -19,6 +19,9 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --disable traefik --disa
 
 # 3. Use it as the current user.
 mkdir -p "$HOME/.kube" && sudo cat /etc/rancher/k3s/k3s.yaml > "$HOME/.kube/config" && chmod 600 "$HOME/.kube/config"
+# The service is up before the node has registered itself, and kubectl
+# wait fails at once when there is nothing to wait for.
+for _ in $(seq 60); do kubectl get node -o name 2>/dev/null | grep -q . && break; sleep 2; done
 kubectl wait --for=condition=Ready node --all --timeout=120s
 
 # 4. Did k3s pick up the GPU runtime? It ships the `nvidia` RuntimeClass itself.

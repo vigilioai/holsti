@@ -1,0 +1,48 @@
+{
+ "measured": "2026-12-03, read from the vllm container's log on lab28",
+ "host": {
+  "name": "lab28",
+  "gpu": "NVIDIA GeForce RTX 3060",
+  "gpu_memory_mib": 12288,
+  "driver": "580.196.07",
+  "kernel": "5.15.0-203-generic",
+  "os": "Ubuntu 22.04.5 LTS"
+ },
+ "code": {
+  "holsti": "1.0.0, the GitHub clone on the GPU host",
+  "changed": "deploy/k8s/20-llm.yaml: --quantization=fp8 added; nothing else"
+ },
+ "vllm": {
+  "image": "vllm/vllm-openai:latest",
+  "model": "Qwen/Qwen3.5-4B",
+  "max_model_len": 16384,
+  "gpu_memory_utilization": 0.92,
+  "resolved_to": "v0.34.0",
+  "digest": "sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1",
+  "how_resolved": "Docker Hub tags API on 2026-12-04: latest and v0.34.0 share this digest; latest was last pushed 2026-11-16, before the image was pulled on 2026-12-03"
+ },
+ "bf16_as_shipped": {
+  "started": false,
+  "kv_cache_needed_gib": 0.62,
+  "kv_cache_available_gib": 0.34,
+  "estimated_max_model_len": 7488,
+  "error": "ValueError: To serve at least one request with the model's max seq len (16384), (0.62 GiB KV cache is needed, which is larger than the available KV cache memory (0.34 GiB)"
+ },
+ "fp8": {
+  "started": true,
+  "weights_gib": 5.05,
+  "weights_load_sec": 2.652191,
+  "kv_cache_gib": 3.88,
+  "kv_cache_tokens": 87537,
+  "max_concurrency_at_16384": 5.34,
+  "container_started": "2026-12-03T13:41:54Z",
+  "pod_ready": "2026-12-03T13:43:42Z",
+  "start_to_ready_sec": 108.0
+ },
+ "driver_570": {
+  "started": false,
+  "error": "RuntimeError: Unexpected error from cudaGetDeviceCount(): Error 804: forward compatibility was attempted on non supported HW",
+  "driver": "570.158.01",
+  "fixed_by": "driver 580.196.07"
+ }
+}

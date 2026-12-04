@@ -147,6 +147,12 @@ FILES = [
     ("gfit", "gpu-fit.json", False),
     ("gprefix", "gpu-prefix.json", False),
     ("greason", "gpu-reason.json", False),
+    # Measured by hand on lab28 (RTX 3060 12 GB) with the 1.0.0 deployment
+    # and FP8 weights; each file says how.
+    ("lfit", "gpu-vllm-fit.json", True),
+    ("lprefix", "gpu-vllm-prefix.json", True),
+    ("lreason", "gpu-reason-novel.json", True),
+    ("lincl", "gpu-incluster.json", True),
 ]
 R = Obj({key: load(name, required) for key, name, required in FILES})
 

@@ -99,7 +99,7 @@ The verdict column is the part that carries over to a real desk. A stale feed is
 
 ### s-scope | What ran, and on what
 
-Everything in the reflex path ran for real: a k3s cluster, real faults, the real Von 1.3 weights on CPU, real rollbacks checked against the Kubernetes API. The reason path ran end to end too, with its ADK agent, skill, MCP tools and A2A call, but against a scripted stand-in for the language model, because the test machine has no GPU. The vLLM flags and the gateway's effect on vLLM's cache are therefore prepared and scripted, not measured. ((s-not-run)) lists each such gap with the command that closes it on a machine with an RTX 3060.
+Everything in the reflex path ran for real: a k3s cluster, real faults, the real Von 1.3 weights on CPU, real rollbacks checked against the Kubernetes API. The reason path ran end to end too, with its ADK agent, skill, MCP tools and A2A call, against a scripted stand-in for the language model, because the test machine has no GPU. A second machine with an RTX 3060 then ran the language model in vLLM, as a pod: whether it fits and starts, the reason path on the real model, the gateway's effect on vLLM's cache, and the agents as pods (((s-gpu-first))). That was version 1.0.0 with one flag added. What it found is fixed in this version, which has not yet run on that machine. ((s-not-run)) lists what is still open, each with the command that closes it.
 
 ### s-quiz-goal | Check
 

@@ -10,6 +10,9 @@ spec:
   replicas: 1
   # One GPU: the old pod has to release it before the new one can start.
   strategy: {type: Recreate}
+  # The startup probe allows 15 minutes for the weights; the default
+  # progress deadline of 10 would call a slow but healthy start a failure.
+  progressDeadlineSeconds: 1800
   selector: {matchLabels: {app: llm}}
   template:
     metadata: {labels: {app: llm}}
@@ -18,18 +21,23 @@ spec:
       runtimeClassName: nvidia
       containers:
       - name: vllm
-        # Qwen3.5 needs vLLM >= 0.17.0. Pin a tag once you have tested it.
-        image: vllm/vllm-openai:latest
+        # The release measured on the RTX 3060 (Qwen3.5 needs >= 0.17.0).
+        # Its image is built on CUDA 13: NVIDIA driver 580 or newer.
+        image: vllm/vllm-openai:v0.34.0
         args:
         - Qwen/Qwen3.5-4B
         - --trust-remote-code
         - --enable-auto-tool-choice
         - --tool-call-parser=qwen3_coder
         - --reasoning-parser=qwen3
-        # 12 GB card: cap the context so the KV cache fits beside the
-        # weights, and cap concurrency at the number the gateway admits.
+        # 12 GB card (RTX 3060, measured): with bf16 weights only 0.34
+        # GiB was left for the KV cache and 16384 tokens need 0.62, so
+        # vLLM refused to start. With FP8 weights (weight-only on
+        # Ampere) the cache gets 3.88 GiB and 16384 starts. Concurrency
+        # is capped at the number the gateway admits.
         - --max-model-len=16384
         - --gpu-memory-utilization=0.92
+        - --quantization=fp8
         - --max-num-seqs=8
         # Triage answers do not need a thinking phase; drop it for latency.
         - '--default-chat-template-kwargs={"enable_thinking": false}'

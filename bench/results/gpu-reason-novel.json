@@ -1,0 +1,64 @@
+{
+ "measured": "2026-12-04 00:37 +08:00 on lab28",
+ "command": "scripts/40-dev-up.sh (defaults: decision model on :8100 and vLLM on :8000 through kubectl port-forward), then scripts/50-eval.sh novel",
+ "why_local_processes": "the reason pod of 1.0.0 cannot start in the cluster: the agents image has no express, which @google/adk toA2a loads at run time",
+ "host": {
+  "name": "lab28",
+  "gpu": "NVIDIA GeForce RTX 3060",
+  "gpu_memory_mib": 12288,
+  "driver": "580.196.07",
+  "kernel": "5.15.0-203-generic"
+ },
+ "code": {
+  "holsti": "1.0.0, the GitHub clone",
+  "changed": "deploy/k8s/20-llm.yaml: --quantization=fp8 added"
+ },
+ "llm": {
+  "model": "Qwen/Qwen3.5-4B",
+  "quantization": "fp8",
+  "image": "vllm/vllm-openai:latest",
+  "resolved_to": "v0.34.0",
+  "digest": "sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1",
+  "how_resolved": "Docker Hub tags API on 2026-12-04: latest and v0.34.0 share this digest; latest was last pushed 2026-11-16, before the image was pulled on 2026-12-03"
+ },
+ "scenario": {
+  "name": "novel",
+  "pass": true,
+  "detect_s": 2.2,
+  "handle_s": 14.2,
+  "agents": 1
+ },
+ "record": {
+  "workload": "risk-engine",
+  "escalatedTo": "reason",
+  "ms": {
+   "observe": 14,
+   "distill": 1,
+   "decide": 808,
+   "reason": 13385,
+   "total": 14208
+  },
+  "reasonAnswer_first_600_chars": "DIAGNOSIS: The risk-engine pod is crashing due to a missing license dongle at /dev/usb0, which is a licensing or hardware dependency issue unrelated to application code or configuration.\n\nEVIDENCE:\n- Log: \"E9001 license dongle not found on /dev/usb0\"\n- Pod phase: Running but not ready, in CrashLoopBackOff state\n- Last terminated: Error exit 9\n- Events show readiness probe failures due to container being in CONTAINER_EXITED state\n- Rollout occurred 9-12 seconds ago, but the error is about a missing device, not a rollout artifact\n\nRECOMMENDED ACTION: page the owning team with the evidence. This"
+ },
+ "vllm_requests_during_run": {
+  "finished_stop": {
+   "before": 22,
+   "after": 30
+  },
+  "finished_length": {
+   "before": 3,
+   "after": 3
+  },
+  "finished_error": 0,
+  "finished_abort": 0
+ },
+ "published_1_0_0_with_scripted_stand_in": {
+  "ms": {
+   "observe": 33,
+   "distill": 0,
+   "decide": 2004,
+   "reason": 2644,
+   "total": 4681
+  }
+ }
+}

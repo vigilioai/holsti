@@ -27,13 +27,15 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-# The one dependency the bundles leave outside: the embedding runtime, with
-# the embedding model cached at build time so a job needs no download. As in
-# build.sh, only this machine's CPU build of onnxruntime is kept: the rest is
-# other platforms, GPU providers and browser builds.
+# What the bundles leave outside, as in build.sh: the embedding runtime,
+# with the embedding model cached at build time so a job needs no download,
+# and the three packages @google/adk loads by name at run time. Only this
+# machine's CPU build of onnxruntime is kept: the rest is other platforms,
+# GPU providers and browser builds.
 RUN npm init -y >/dev/null \
  && npm install --no-audit --no-fund --loglevel=error --omit=dev \
-      @huggingface/transformers@4.3.2 \
+      @huggingface/transformers@4.3.2 express@5.3.0 @a2a-js/sdk@0.3.14 \
+      @modelcontextprotocol/sdk@1.32.2 \
  && node --input-type=module -e ' \
       const t = await import("@huggingface/transformers"); \
       await t.pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2", \

@@ -172,7 +172,7 @@ rows = [
  ("reason agent", f"{cs('service: reason agent (ADK + MCP + A2A), load only').p50_ms:.0f} ms", "once per pod start"),
  ("decision model, weights cached", f"{w.process_to_first_answer_s:.1f} s", "process start to first answer"),
  ("decision model, cold disk", f"{v.process_to_first_answer_s:.0f} s", "process start to first answer"),
- ("vLLM on a GPU", "not measured", "no GPU on the test machine"),
+ ("vLLM on an RTX 3060, weights on disk", f"{R.lfit.fp8.start_to_ready_sec:.0f} s", "container start to ready"),
 ]
 emit(table(["Component", "Cold start", "Paid"], rows, num=(1,),
            caption="Every start-up time in the system, in one column."))

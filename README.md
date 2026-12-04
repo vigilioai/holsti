@@ -100,17 +100,28 @@ Both ways were rehearsed end to end over SSH against the test machine
 itself, without a GPU; the tutorial's section on the GPU jobs gives what
 those runs measured and what they cannot show.
 
-Or, on the GPU host itself, everything as pods:
+Or, on the GPU host itself, everything as pods. The vLLM image is built
+on CUDA 13, so the host needs NVIDIA driver 580 or newer;
+`scripts/00-prereqs.sh` checks it.
 
 ```
 scripts/15-fetch-model.sh              # Qwen/Qwen3.5-4B into the pod's cache
 GPU=1 scripts/20-deploy.sh             # everything as pods, vLLM included
+scripts/55-incluster-check.sh          # one fault, injected and watched
+kubectl -n oncall port-forward deploy/llm 8000:8000 8080:8080 &
 scripts/63-bench-vllm-prefix.sh        # what the gateway is worth to vLLM
 ```
 
-The vLLM path was prepared from the model's recipe and was not run on the
-machine that produced the shipped numbers, which has no GPU. The tutorial's
-last chapter lists every such gap and the command that closes it.
+This path was measured on an RTX 3060 (12 GB) with version 1.0.0 and FP8
+weights: the vLLM pod was ready 108 s after its container started, 74.6 %
+of the prompt tokens came from vLLM's cache through the gateway against
+0.0 % directly, and the reason step of the novel fault took 13.4 s on the
+real model. Version 1.0.0 as published did not run there: in bf16 the
+weights left too little memory for the cache, `latest` resolved to a vLLM
+that needs driver 580, and the reason pod's image lacked a package that
+ADK loads at run time. This version fixes all three. The tutorial's
+chapter on running it has the numbers, and its last section lists what is
+still open.
 
 ## Measure on your machine
 

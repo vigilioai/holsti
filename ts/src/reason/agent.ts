@@ -64,6 +64,20 @@ function strings(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * One line per tool call on stderr, so that the agent's log shows the steps
+ * the model took. ADK's own line for this is at debug level, below its
+ * default. The name only: the arguments can carry cluster text.
+ */
+export function logToolCall({
+  tool,
+}: {
+  tool: { name: string };
+}): undefined {
+  console.error(`tool ${tool.name}`);
+  return undefined;
+}
+
 const CARRIES_CLUSTER_TEXT = new Set(["pod_logs", "describe_incident"]);
 
 /**
@@ -127,6 +141,7 @@ export async function buildReasonAgent(
       sessionId: "incident_reasoner",
     }),
     instruction: INSTRUCTION,
+    beforeToolCallback: logToolCall,
     afterToolCallback: quarantineHostileOutput,
     tools: [
       new SkillToolset([skill]),

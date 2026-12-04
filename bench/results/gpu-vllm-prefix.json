@@ -1,0 +1,44 @@
+{
+ "measured": "2026-12-04 00:31 +08:00 on lab28",
+ "command": "scripts/63-bench-vllm-prefix.sh with its defaults, through kubectl -n oncall port-forward deploy/llm 8000:8000 8080:8080",
+ "host": {
+  "name": "lab28",
+  "gpu": "NVIDIA GeForce RTX 3060",
+  "gpu_memory_mib": 12288,
+  "driver": "580.196.07",
+  "kernel": "5.15.0-203-generic",
+  "os": "Ubuntu 22.04.5 LTS"
+ },
+ "code": {
+  "holsti": "1.0.0, the GitHub clone on the GPU host",
+  "changed": "deploy/k8s/20-llm.yaml: --quantization=fp8 added; nothing else"
+ },
+ "vllm": {
+  "image": "vllm/vllm-openai:latest",
+  "model": "Qwen/Qwen3.5-4B",
+  "max_model_len": 16384,
+  "gpu_memory_utilization": 0.92,
+  "quantization": "fp8",
+  "resolved_to": "v0.34.0",
+  "digest": "sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1",
+  "how_resolved": "Docker Hub tags API on 2026-12-04: latest and v0.34.0 share this digest; latest was last pushed 2026-11-16, before the image was pulled on 2026-12-03"
+ },
+ "sessions": [
+  {
+   "path": "direct",
+   "prompt_tokens_queried": 20773.0,
+   "prompt_tokens_from_cache": 0.0,
+   "hit_rate_pct": 0.0,
+   "median_request_s": 0.758,
+   "wall_s": 9.04
+  },
+  {
+   "path": "via-gate",
+   "prompt_tokens_queried": 20836.0,
+   "prompt_tokens_from_cache": 15552.0,
+   "hit_rate_pct": 74.6,
+   "median_request_s": 0.299,
+   "wall_s": 3.86
+  }
+ ]
+}
