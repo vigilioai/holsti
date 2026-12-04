@@ -106,7 +106,13 @@ The stranger was kept out, the agent was let through to the one place it needs, 
 That is not the result the policies describe, and it is reported as measured. NetworkPolicy is only enforced if the cluster's network plugin implements it. On the test machine, a sandbox without the kernel features the k3s policy controller relies on, the policies were accepted and not enforced. The same check on a normal k3s installation is the way to find out whether yours are.
 @endif
 @else
-These policies were validated against the API server with a server-side dry run and were not exercised with running pods for this tutorial. NetworkPolicy is only enforced if the cluster's network plugin implements it; k3s ships a controller that does. The check takes one command: start a throwaway pod in the namespace and try to reach the MCP server, which must time out.
+@if R.lincl.netpol_enforced
+On the GPU host, with the agents running as pods, <code>scripts/55-incluster-check.sh</code> attempted three connections: from a pod without a label to the MCP server, from a swarm pod to the MCP server, and from a swarm pod to an address on the internet. The stranger and the way out were blocked, and the agent reached the one place it needs. NetworkPolicy is only enforced if the cluster's network plugin implements it; k3s ships a controller that does, and this result shows that it was active. That host ran an earlier form of this file, without the heartbeat watcher's rule (((s-scope))), and none of the three connections involves the watcher.
+@else
+On the GPU host, with the agents running as pods, <code>scripts/55-incluster-check.sh</code> found the policies accepted but not enforced. NetworkPolicy is only enforced if the cluster's network plugin implements it.
+@endif
+
+The quickest check of your own cluster takes one command: start a throwaway pod in the namespace and try to reach the MCP server, which must time out.
 
 @pre
 kubectl -n oncall run probe --rm -it --restart=Never --image=busybox:1.36 \

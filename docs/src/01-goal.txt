@@ -99,7 +99,9 @@ The verdict column is the part that carries over to a real desk. A stale feed is
 
 ### s-scope | What ran, and on what
 
-Everything in the reflex path ran for real: a k3s cluster, real faults, the real Von 1.3 weights on CPU, real rollbacks checked against the Kubernetes API. The reason path ran end to end too, with its ADK agent, skill, MCP tools and A2A call, against a scripted stand-in for the language model, because the test machine has no GPU. A second machine with an RTX 3060 then ran the language model in vLLM, as a pod: whether it fits and starts, the reason path on the real model, the gateway's effect on vLLM's cache, and the agents as pods (((s-gpu-first))). That was version 1.0.0 with one flag added. What it found is fixed in this version, which has not yet run on that machine. ((s-not-run)) lists what is still open, each with the command that closes it.
+Everything in the reflex path ran for real on the test machine: a k3s cluster, real faults, the real Von 1.3 weights on CPU, real rollbacks checked against the Kubernetes API. The reason path ran there end to end as well, with its ADK agent, skill, MCP tools and A2A call, against a scripted stand-in for the language model, because that machine has no GPU.
+
+The GPU host, an {{R.lfit.host.gpu.replace("NVIDIA GeForce ", "")}} with {{R.lfit.host.gpu_memory_mib // 1024}} GB and NVIDIA driver {{R.lfit.host.driver}}, ran the language model in vLLM as a pod and answered four questions: whether the model fits and starts (((s-vllm-flags))), what the real model concludes on the novel fault (((s-reason-run))), how much of the gateway's prefix reuse vLLM's cache turns into hits (((s-prefix))), and whether the system runs as pods behind its network policies (((s-gpu-first))). It ran the previous release, 1.0.0, with the one flag that made the model fit, and for the reason path the agents ran as local processes, because that release's image could not start the reason agent (((s-reason-serve))). What the GPU host found is fixed in this release, which has not yet run there. ((s-not-run)) lists that and every other open item, each with the command that closes it.
 
 ### s-quiz-goal | Check
 

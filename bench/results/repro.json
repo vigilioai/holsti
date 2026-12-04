@@ -2,6 +2,9 @@
  "bundles": 18,
  "identical": 18,
  "measured": 16,
- "measured_identical": 16,
- "how": "the 1.0.1 package was extracted into an empty directory and built there by scripts/65-record-build.sh (npm ci, tsc, esbuild); the SHA-256 of each of its 18 bundles was compared with the bundle of the same name in the working tree, and the 16 bundles behind the benchmark results with the hashes taken after the last benchmark run"
+ "measured_identical": 15,
+ "measured_differs": [
+  "reason-server.mjs"
+ ],
+ "how": "the release's code (git archive of the release branch) was extracted into an empty directory and built there by scripts/65-record-build.sh (npm ci, tsc, esbuild); the SHA-256 of each of its 18 bundles was compared with the bundle of the same name in the working tree, and the 16 bundles behind the benchmark results with the hashes taken after the last benchmark run. reason-server.mjs differs from its measured hash by the tool-call log line added to the reason agent after the runs."
 }

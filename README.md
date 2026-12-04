@@ -120,8 +120,8 @@ real model. Version 1.0.0 as published did not run there: in bf16 the
 weights left too little memory for the cache, `latest` resolved to a vLLM
 that needs driver 580, and the reason pod's image lacked a package that
 ADK loads at run time. This version fixes all three. The tutorial's
-chapter on running it has the numbers, and its last section lists what is
-still open.
+section "What ran, and on what" says which machine measured what, and its
+last section lists what is still open.
 
 ## Measure on your machine
 

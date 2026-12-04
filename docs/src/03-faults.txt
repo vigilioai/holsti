@@ -160,7 +160,7 @@ ACTION_BUDGET=100 MOCK_LLM=1 scripts/40-dev-up.sh    # terminal 2 instead
 scripts/50-eval.sh
 @end
 
-<code>ACTION_BUDGET=100</code> is needed only for the full run. The MCP server normally allows three writes per workload in ten minutes (((s-guards))), and fourteen scenarios in a row on three workloads exhaust that, which is the budget doing its job. The first full run for this release was started without it, and its record for the slowed feed reads "{{[x for r in R.bud.results for x in r.records if "budget" in x.why][0].why}}": three earlier scenarios had changed the feed handler within ten minutes.
+<code>ACTION_BUDGET=100</code> is needed only for the full run. The MCP server normally allows three writes per workload in ten minutes (((s-guards))), and fourteen scenarios in a row on three workloads exhaust that, which is the budget doing its job. The first full run was started without it, and its record for the slowed feed reads "{{[x for r in R.bud.results for x in r.records if "budget" in x.why][0].why}}": three earlier scenarios had changed the feed handler within ten minutes.
 
 ### s-quiz-faults | Check
 

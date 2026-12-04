@@ -185,7 +185,7 @@ With the breaker on, shared-config ended in {{sc("shared-config").handle_ms}} ms
 
 ### s-fail-closed | When Holsti itself fails
 
-Every component on this page can fail, and an on-call system that fails silently is worse than none: the people who would have been paged believe someone is watching. Version 1.0.1 holds the system to one rule. A failure anywhere ends in a page that says what is known, never in an action and never in silence.
+Every component on this page can fail, and an on-call system that fails silently is worse than none: the people who would have been paged believe someone is watching. The system is held to one rule. A failure anywhere ends in a page that says what is known, never in an action and never in silence.
 
 Four mechanisms implement it.
 

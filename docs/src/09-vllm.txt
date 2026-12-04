@@ -4,7 +4,7 @@
 
 A function platform earns its keep when instances start fast and hold nothing. A language model server is the opposite on both counts. Starting one means reading gigabytes of weights and placing them on a GPU, and the instance that results holds something valuable: the [[kv-cache|cache]] of computation for prompts it has already seen. An instance that scales to zero pays the load again and returns with that cache empty.
 
-On the GPU host of ((s-gpu-first)), an {{R.lfit.host.gpu.replace("NVIDIA GeForce ", "")}}, the [[vllm|vLLM]] pod was ready {{R.lfit.fp8.start_to_ready_sec|.0f}} s after its container started, with the weights already on local disk and a startup probe that looks every 10 s. Placing the {{R.lfit.fp8.weights_gib}} GiB of weights on the card took {{R.lfit.fp8.weights_load_sec|.1f}} s of that; the rest was vLLM preparing its engine and its server, and the probe's next look. For comparison, the decision model in ((s-cpu-only)), a model one tenth the size on CPU, needed {{R.vonw.first_decision_ms / 1000|.0f}} s to give its first answer with warm disks and {{R.von.first_decision_ms / 1000|.0f}} s with cold ones. The manifest in ((s-vllm-flags)) gives the vLLM pod fifteen minutes. A request cannot wait for any of that. So the model is one long-running pod, and the engineering goes into making each request to it as cheap as possible.
+On the GPU host's {{R.lfit.host.gpu.replace("NVIDIA GeForce ", "")}} the [[vllm|vLLM]] pod was ready {{R.lfit.fp8.start_to_ready_sec|.0f}} s after its container started, with the weights already on local disk and a startup probe that looks every 10 s. Placing the {{R.lfit.fp8.weights_gib}} GiB of weights on the card took {{R.lfit.fp8.weights_load_sec|.1f}} s of that; the rest was vLLM preparing its engine and its server, and the probe's next look. For comparison, the decision model in ((s-cpu-only)), a model one tenth the size on CPU, needed {{R.vonw.first_decision_ms / 1000|.0f}} s to give its first answer with warm disks and {{R.von.first_decision_ms / 1000|.0f}} s with cold ones. The manifest in ((s-vllm-flags)) gives the vLLM pod fifteen minutes. A request cannot wait for any of that. So the model is one long-running pod, and the engineering goes into making each request to it as cheap as possible.
 
 ### s-agent-traffic | What an agent sends
 
@@ -30,7 +30,15 @@ The second client sends the same content, but it lists its tools in a different 
 
 The third client puts the current time into its system prompt, a habit copied from chat applications. Half of each prompt is lost, {{R.gate.prefix[2].shared_as_sent_pct}} % remains, and canonicalisation cannot help ({{R.gate.prefix[2].shared_canonical_pct}} %), because the content itself changed. This one has to be fixed in the client, which is why the reason agent's instruction in ((s-reason-role)) contains nothing that varies.
 
-These percentages are bytes of the request, counted at the gateway. They show what a prefix cache is offered, not what vLLM's cache then does with it. The second measurement needs a GPU: <code>scripts/63-bench-vllm-prefix.sh</code> plays the shuffling client directly and through the gateway and reads vLLM's own <code>prefix_cache_queries</code> and <code>prefix_cache_hits</code> counters. On the card of ((s-gpu-first)), {{R.lprefix.sessions[1].hit_rate_pct}} % of the prompt tokens came from vLLM's cache through the gateway and {{R.lprefix.sessions[0].hit_rate_pct|.1f}} % directly, and the twelve turns took {{R.lprefix.sessions[1].wall_s}} s instead of {{R.lprefix.sessions[0].wall_s}}.
+These percentages are bytes of the request, counted at the gateway. They show what a prefix cache is offered, not what vLLM's cache then does with it. That takes a GPU: <code>scripts/63-bench-vllm-prefix.sh</code> plays the shuffling client once straight to vLLM and once through the gateway, and reads vLLM's own <code>prefix_cache_queries</code> and <code>prefix_cache_hits</code> counters before and after each session. On the GPU host:
+
+@py
+emit(table(["Path", "Prompt tokens", "From cache", "Hit rate", "Median request s", "Session s"],
+           [({"direct": "straight to vLLM", "via-gate": "through the gateway"}.get(s.path, s.path), f"{s.prompt_tokens_queried:,.0f}", f"{s.prompt_tokens_from_cache:,.0f}", f"{s.hit_rate_pct:.1f} %", f"{s.median_request_s}", f"{s.wall_s}") for s in R.lprefix.sessions],
+           num=(1, 2, 3, 4, 5), caption="bench/results/gpu-vllm-prefix.json: vLLM's own prefix-cache counters for the shuffling client's twelve turns, straight to vLLM and through the gateway."))
+@end
+
+Straight to vLLM the shuffled tools leave nothing to reuse, as the {{R.gate.prefix[1].shared_as_sent_pct}} % above predicted. Through the gateway {{R.lprefix.sessions[1].hit_rate_pct}} % of the prompt tokens came from the cache, and the median request was {{R.lprefix.sessions[0].median_request_s / R.lprefix.sessions[1].median_request_s|.1f}} times as fast. The cache turns less into hits than the gateway offers, {{R.lprefix.sessions[1].hit_rate_pct}} % against {{R.gate.prefix[1].shared_canonical_pct}} %, because the two are different measures: the gateway counts bytes that repeat the previous turn, vLLM counts prompt tokens it took from its cache, and the first turn of a session has nothing in the cache to take.
 
 ### s-gate | The gateway
 
@@ -141,7 +149,7 @@ A proxy with these four functions could be written in TypeScript. None was built
 
 <dl class="walk">
 <dt><code>image: vllm/vllm-openai:v0.34.0</code></dt>
-<dd>The vLLM release this pod was measured with. Version 1.0.0 of this manifest named <code>latest</code>, which was this release when the GPU host pulled it and moves on with every new one. The image is built on CUDA 13, so the host needs NVIDIA driver 580 or newer.</dd>
+<dd>The vLLM release this pod was measured with. A manifest that names <code>latest</code> gets whichever release is newest when the node pulls the image: on the GPU host that was this one, and the next pull can bring another. The image is built on CUDA 13, so the host needs NVIDIA driver 580 or newer. Under driver {{R.lfit.driver_570.driver}} vLLM stopped at once with <code>Error 804: forward compatibility was attempted on non supported HW</code>; <code>scripts/00-prereqs.sh</code> checks the version before anything is deployed.</dd>
 <dt><code>Qwen/Qwen3.5-4B</code> with <code>--trust-remote-code</code>, <code>--enable-auto-tool-choice</code>, <code>--tool-call-parser=qwen3_coder</code>, <code>--reasoning-parser=qwen3</code></dt>
 <dd>The model and the flags that vLLM's published recipe for it prescribes. The two parser flags matter to an agent: without the tool-call parser the model's tool requests come back as text inside the message and the agent loop never sees a call.</dd>
 <dt><code>--max-model-len=16384</code></dt>
@@ -156,7 +164,7 @@ A proxy with these four functions could be written in TypeScript. None was built
 <dd>Set by the same recipe, which does not explain it. By its name it selects a Rust implementation of vLLM's request front end. It is here because the recipe was written and tested with it.</dd>
 </dl>
 
-Version 1.0.0 of this listing was a transcription of documentation and a calculation, validated against a live API server with a server-side dry run, which proves that Kubernetes accepts a manifest and nothing more. On the card the calculation was wrong in bf16, and the image needed a newer driver than the host had. This version is the one that ran: the image tag and <code>--quantization=fp8</code> are what changed, and ((s-gpu-first)) has the measurements.
+The first form of this listing was a transcription of documentation and a calculation, checked against a live API server with a server-side dry run. On the card the calculation was wrong in bf16, and the image needed a newer driver than the host had; the pinned image and <code>--quantization=fp8</code> are what running it taught. How to notice before a card is at hand: a dry run proves that Kubernetes accepts a manifest, not that its numbers add up. Only vLLM's start-up log does that, with the size of the weights and the cache it has left, and the pod's first start is the first chance to read it.
 
 ### s-quiz-vllm | Check
 

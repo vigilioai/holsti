@@ -17,7 +17,7 @@ Announcements behind dates in the background notes:
 <li><a href="https://developers.googleblog.com/en/introducing-agent-development-kit-for-typescript-build-ai-agents-with-the-power-of-a-code-first-approach/">Google Developers Blog</a>: Agent Development Kit for TypeScript.</li>
 </ul>
 
-Background for the additions of version 1.0.1:
+Background for the sentinels, the breaker, the calibration, the dead man's switch and the GPU host:
 
 <ul>
 <li><a href="https://sre.google/sre-book/monitoring-distributed-systems/">Site Reliability Engineering, "Monitoring Distributed Systems"</a>: the four golden signals, among them traffic.</li>
