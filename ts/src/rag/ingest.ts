@@ -15,6 +15,11 @@ export interface Runbook {
   match: string;
   action: string;
   maxMemoryFactor: number;
+  /**
+   * Minimum probability for this runbook's action, as calibrated by shadow
+   * replay; 0 means the global CLASS_THRESHOLD applies.
+   */
+  threshold: number;
   body: string;
 }
 
@@ -40,6 +45,7 @@ export function parseRunbook(markdown: string): Runbook {
     match: meta.match ?? "",
     action: meta.action ?? "escalate",
     maxMemoryFactor: Number(meta.max_memory_factor ?? 0),
+    threshold: Number(meta.threshold ?? 0),
     body: (m[2] ?? "").trim(),
   };
 }
@@ -93,6 +99,7 @@ export async function chunkRunbooks(
           match: rb.match,
           action: rb.action,
           maxMemoryFactor: rb.maxMemoryFactor,
+          threshold: rb.threshold,
         });
       }
     }
@@ -141,6 +148,7 @@ async function k8sDocs(o: ChunkOptions): Promise<Chunk[]> {
         match: "",
         action: "",
         maxMemoryFactor: 0,
+        threshold: 0,
       });
     }
   }

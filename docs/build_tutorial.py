@@ -11,6 +11,16 @@ package without this script noticing.
     python3 docs/build_tutorial.py                  the standalone file
     python3 docs/build_tutorial.py --page out.html  also a page fragment
     python3 docs/build_tutorial.py --release v1.0.1 the page of a release
+    python3 docs/build_tutorial.py --sync-about     first copy the About text
+                                                    from GitHub
+
+The one-sentence description under the title is the repository's About
+text on GitHub. docs/about.txt keeps a copy, so that a build needs no
+network and the same sources always give the same page. --sync-about reads
+the live text from the GitHub API (the repository named by GITHUB_REPOSITORY,
+or else by the origin remote; GITHUB_TOKEN is used when set), rewrites the
+copy if the text has changed, and fails if GitHub cannot be reached.
+.github/workflows/about.yml does the same every day and commits the result.
 
 The version is the project's own, read from ts/package.json and checked
 against the Rust workspace. A plain build is labelled with that version
@@ -27,8 +37,9 @@ Source syntax, one construct per line start:
 
     ## id | Title               chapter (add "| appendix" for A, B, C)
     ### id | Title              section
-    @code path :: start :: end  listing from `start` (substring) to the first
-                                later line matching `end` (regex); "$" = EOF
+    @code path :: start :: end  listing from `start` (a substring, or a regex
+                                written /like this/) to the first later line
+                                matching `end` (regex); "$" = EOF
     @pre ... @end               literal block (commands, program output)
     @py ... @end                Python; emit(html) writes into the page
     @quiz ... @end              "? question", "+ right :: why", "- wrong :: why"
@@ -43,11 +54,13 @@ import datetime
 import hashlib
 import html
 import json
+import os
 import pathlib
 import re
 import statistics
 import subprocess
 import sys
+import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "docs" / "src"
@@ -114,6 +127,26 @@ FILES = [
     ("cold0", "coldstart-python-harness.json", True),
     ("repro", "repro.json", True),
     ("imgbefore", "images-before-trim.json", True),
+    ("cal", "calibration.json", True),
+    ("rep", "replay.json", True),
+    ("quiet", "sentinel-quiet.json", True),
+    ("smem", "sentinel-mem.json", True),
+    ("boff", "breaker-off.json", True),
+    ("swarmv", "swarm-mem-von.json", True),
+    ("bud", "scenarios-default-budget.json", True),
+    ("swarmv30", "swarm-mem-von-deadline30.json", True),
+    # scripts/gpu/run.sh von run on the test machine against itself.
+    ("rehearsal", "rehearsal.json", False),
+    # scripts/gpu/slurm.sh von run on the test machine as its own GPU host.
+    ("rslurm", "rehearsal-slurm.json", False),
+    # Written by scripts/gpu/run.sh on a machine with SSH access to a GPU
+    # host; the page describes them once they exist.
+    ("genv", "gpu-env.json", False),
+    ("gdec", "gpu-decisions.json", False),
+    ("gswarm", "gpu-swarm.json", False),
+    ("gfit", "gpu-fit.json", False),
+    ("gprefix", "gpu-prefix.json", False),
+    ("greason", "gpu-reason.json", False),
 ]
 R = Obj({key: load(name, required) for key, name, required in FILES})
 
@@ -149,6 +182,13 @@ def rec(name, i=0):
     return sc(name).records[i]
 
 
+def decides():
+    """Decide-step times of the one-incident scenarios that reached the
+    decision model; the scenario in which it was unreachable does not."""
+    return [r.records[0].ms.decide for r in R.scen.results
+            if r.agents == 1 and r.records[0].decisionCalls > 0]
+
+
 def th(threshold):
     return pick(R.dec.thresholds, "threshold row", threshold=threshold)
 
@@ -166,6 +206,18 @@ def chk(prefix):
         if row.variant.startswith(prefix):
             return row
     raise KeyError(f"no chunking variant starting with {prefix!r}")
+
+
+def cg(threshold, split):
+    """Guard row of the calibration at `threshold`, on one half."""
+    return pick(getattr(R.cal.guard, split), "guard row", threshold=threshold)
+
+
+def floor(runbook):
+    """The `threshold:` in a runbook's front matter, or None."""
+    text = (ROOT / "runbooks" / f"{runbook}.md").read_text()
+    m = re.search(r"^threshold: ([0-9.]+)$", text.split("\n---\n")[0], re.M)
+    return float(m.group(1)) if m else None
 
 
 def can(verb, resource, namespace="trading"):
@@ -445,11 +497,14 @@ NS = {
     "thr": thr,
     "sc": sc,
     "rec": rec,
+    "decides": decides,
     "th": th,
     "gd": gd,
     "sw": sw,
     "chk": chk,
     "can": can,
+    "cg": cg,
+    "floor": floor,
     "hbar": hbar,
     "pipeline": pipeline,
     "pre": pre,
@@ -542,6 +597,11 @@ def inline(text):
             fail(f"{state['where']}: unknown section (({hid}))")
             return hid
         kind, num, _ = numbers[hid]
+        # A reference that opens a sentence opens with a capital.
+        before = m.string[:m.start()].rstrip()
+        if not before or before.endswith((".", "?", "!", ":")) or re.search(
+                r"<(p|li|dd|dt|td|th|div)( [^>]*)?>$", before):
+            kind = kind.capitalize()
         return f'<a href="#{hid}">{kind} {num}</a>'
 
     return REF.sub(ref, TERM.sub(term, EXPR.sub(expr, text)))
@@ -566,7 +626,12 @@ def listing(spec):
     lines = file.read_text().split("\n")
     if lines and lines[-1] == "":
         lines.pop()
-    first = next((i for i, l in enumerate(lines) if start in l), None)
+    if len(start) > 2 and start[0] == start[-1] == "/":
+        rx = re.compile(start[1:-1])
+        found = (i for i, l in enumerate(lines) if rx.search(l))
+    else:
+        found = (i for i, l in enumerate(lines) if start in l)
+    first = next(found, None)
     if first is None:
         fail(f"{state['where']}: {path}: start {start!r} not found")
         return ""
@@ -1356,8 +1421,7 @@ def css():
 def status():
     """The measured results in one window, each line linked to its section."""
     recs = [x for r in R.scen.results for x in r.records]
-    decide = statistics.median([r.records[0].ms.decide for r in R.scen.results
-                  if r.agents == 1]) / 1000
+    decide = statistics.median(decides()) / 1000
     rust = cs("intake: Rust binary, static musl (the Lambda artefact)")
     node = cs("intake: Node, esbuild bundle")
     rows = [
@@ -1377,6 +1441,11 @@ def status():
         ("cold start, Node bundle", f"{node.p50_ms} ms", "s-intake-cold"),
         ("1,000 agents, peak memory", f"{sw(1000).rss_peak_mb:,.0f} MB",
          "s-swarm-memory"),
+        (f"sentinel false alarms, {R.quiet.minutes} quiet min",
+         f"{R.quiet.false_alarms}", "s-sentinel"),
+        ("dispatcher killed, page after",
+         f"{sc('dispatcher-dead').deadman.page_after_kill_sec:.0f} s",
+         "s-fail-closed"),
     ]
     items = "".join(
         f'<li><a href="#{a}"><span class="k">{k}</span> '
@@ -1412,6 +1481,88 @@ def git(*args):
     return run.stdout.strip() if run.returncode == 0 else ""
 
 
+ABOUT = ROOT / "docs" / "about.txt"
+# Used when docs/about.txt is missing: the About text as first written.
+ABOUT_FALLBACK = ("A System1+LLM triage system for a Kubernetes cluster in which "
+                  "the fast path never waits for a language model")
+
+
+def github_repo():
+    """owner/name of the project on GitHub: from Actions, else from the
+    origin remote in either of its two forms."""
+    if os.environ.get("GITHUB_REPOSITORY"):
+        return os.environ["GITHUB_REPOSITORY"]
+    url = git("remote", "get-url", "origin")
+    found = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
+    return found.group(1) if found else None
+
+
+def about(sync):
+    """The About text: the copy in docs/about.txt, refreshed from GitHub
+    first when asked to."""
+    copy = ABOUT.read_text().strip() if ABOUT.exists() else ""
+    if not sync:
+        return copy
+    repo = github_repo()
+    if not repo:
+        fail("--sync-about: no GITHUB_REPOSITORY and no GitHub origin remote")
+        return copy
+    # Actions sets GITHUB_API_URL, which also covers GitHub Enterprise.
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    request = urllib.request.Request(
+        f"{api.rstrip('/')}/repos/{repo}",
+        headers={"Accept": "application/vnd.github+json",
+                 "User-Agent": "holsti-build-tutorial"})
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(request, timeout=20) as reply:
+            live = (json.load(reply).get("description") or "").strip()
+    except OSError as e:
+        fail(f"--sync-about: cannot read the About of {repo}: {e}")
+        return copy
+    if live != copy:
+        ABOUT.write_text(live + "\n")
+        print(f"docs/about.txt: About of {repo} copied from GitHub")
+    return live
+
+
+def vllm_args():
+    """The GPU jobs have to measure the vLLM the cluster would run: the
+    argument lists in deploy/k8s/20-llm.yaml, deploy/gpu/compose.yaml and
+    bench/gpu/vllm.args must be the same list."""
+    def listed(path, key):
+        lines = (ROOT / path).read_text().split("\n")
+        at = next((i for i, l in enumerate(lines) if l.strip() == key), None)
+        if at is None:
+            fail(f"{path}: no {key}")
+            return []
+        out, indent = [], None
+        for line in lines[at + 1:]:
+            if line.strip().startswith("#"):
+                continue
+            item = re.match(r"^(\s*)- (.*)$", line)
+            if not item or indent not in (None, len(item.group(1))):
+                break
+            indent = len(item.group(1))
+            value = item.group(2).strip()
+            if len(value) > 1 and value[0] in "'\"" and value[-1] == value[0]:
+                value = value[1:-1]
+            out.append(value)
+        return out
+    cluster = listed("deploy/k8s/20-llm.yaml", "args:")
+    jobs = listed("deploy/gpu/compose.yaml", "command:")
+    if not cluster or cluster != jobs:
+        fail("vLLM arguments differ between deploy/k8s/20-llm.yaml and "
+             f"deploy/gpu/compose.yaml: {cluster} != {jobs}")
+    # The Slurm jobs read theirs from a file, one argument per line.
+    slurm = [l for l in (ROOT / "bench/gpu/vllm.args").read_text().split("\n") if l]
+    if cluster != slurm:
+        fail("vLLM arguments differ between deploy/k8s/20-llm.yaml and "
+             f"bench/gpu/vllm.args: {cluster} != {slurm}")
+
+
 def release_date(tag):
     """The date the tag was made, else its commit's, else today (UTC)."""
     day = git("for-each-ref", "--format=%(creatordate:short)",
@@ -1426,6 +1577,8 @@ def release_date(tag):
 
 def main():
     version = project_version()
+    vllm_args()
+    lede = about("--sync-about" in sys.argv)
     release = None
     if "--release" in sys.argv:
         release = sys.argv[sys.argv.index("--release") + 1]
@@ -1442,7 +1595,8 @@ def main():
     page = (
         f'<header class="hero"><div class="hero-in"><div class="hero-text">'
         f'<p class="kicker"><span class="tag">{TITLE} @@LABEL@@</span></p>'
-        f'<h1>{TITLE}</h1><p class="tagline">{TAGLINE}</p></div>'
+        f'<h1>{TITLE}</h1><p class="tagline">{TAGLINE}</p>'
+        + "</div>"
         f'<div class="win bird"><div class="bar"><span class="wt">'
         f'<span class="opt">Taiwan </span>yellow tit</span></div>'
         f'<div class="bird-body">{mark()}'
@@ -1451,6 +1605,11 @@ def main():
         f'holsti-tutorial.html</span> <span class="wm">@@STAMP@@</span>'
         f'</div><div class="doc">{front}{status()}{toc()}{body}'
     )
+    # The About text opens the first paragraph, as its first sentence.
+    sentence = lede or ABOUT_FALLBACK
+    if not sentence.endswith((".", "!", "?")):
+        sentence += "."
+    page = page.replace("@@ABOUT@@", html.escape(sentence), 1)
     page = page.replace("<!--NOTES-->", back).replace(
         "<!--ANSWERS-->", answers()
     )
@@ -1472,9 +1631,12 @@ def main():
     if errors:
         print("\n".join(f"error: {e}" for e in errors), file=sys.stderr)
         sys.exit(1)
+    described = (f'<meta name="description" content="{html.escape(lede)}">\n'
+                 if lede else "")
     head = (
         f"<title>{TITLE} Tutorial</title>\n"
-        f'<meta name="claude:viewport-fit-sides" content="cover">\n'
+        + described
+        + f'<meta name="claude:viewport-fit-sides" content="cover">\n'
         f"<style>{css()}</style>\n"
     )
     document = (

@@ -1,0 +1,39 @@
+{
+ "node": "v22.23.4",
+ "window_sec": 10,
+ "lines_per_window": 22,
+ "rows": [
+  {
+   "sentinels": 1,
+   "windows_each": 12,
+   "heap_kept_kb": 135,
+   "kb_per_sentinel": 134.99,
+   "us_per_window": 148.9,
+   "all_ready": true
+  },
+  {
+   "sentinels": 100,
+   "windows_each": 12,
+   "heap_kept_kb": 221,
+   "kb_per_sentinel": 2.21,
+   "us_per_window": 36.6,
+   "all_ready": true
+  },
+  {
+   "sentinels": 1000,
+   "windows_each": 12,
+   "heap_kept_kb": 1851,
+   "kb_per_sentinel": 1.85,
+   "us_per_window": 29.1,
+   "all_ready": true
+  },
+  {
+   "sentinels": 10000,
+   "windows_each": 12,
+   "heap_kept_kb": 18370,
+   "kb_per_sentinel": 1.84,
+   "us_per_window": 24.1,
+   "all_ready": true
+  }
+ ]
+}

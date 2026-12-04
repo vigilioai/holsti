@@ -12,6 +12,7 @@ import { z } from "zod";
 import { config } from "../config.js";
 import * as ops from "../kube/ops.js";
 import { sameSecret } from "../secret.js";
+import { VERSION } from "../version.js";
 
 const spent = new Map<string, number[]>();
 
@@ -48,7 +49,7 @@ const target = {
 };
 
 export function buildServer(mayWrite = true): McpServer {
-  const server = new McpServer({ name: "kube-ops", version: "1.0.0" });
+  const server = new McpServer({ name: "kube-ops", version: VERSION });
 
   server.registerTool(
     "list_unhealthy",
@@ -95,10 +96,21 @@ export function buildServer(mayWrite = true): McpServer {
         pod: z.string(),
         tail: z.number().int().max(500).default(100),
         previous: z.boolean().default(false),
+        since_sec: z
+          .number()
+          .int()
+          .min(0)
+          .max(3600)
+          .default(0)
+          .describe(
+            "Only lines from the last since_sec seconds; 0 for all",
+          ),
       },
     },
-    async ({ namespace, pod, tail, previous }) =>
-      text({ log: await ops.podLogs(namespace, pod, tail, previous) }),
+    async ({ namespace, pod, tail, previous, since_sec }) =>
+      text({
+        log: await ops.podLogs(namespace, pod, tail, previous, since_sec),
+      }),
   );
 
   server.registerTool(
@@ -146,6 +158,26 @@ export function buildServer(mayWrite = true): McpServer {
     },
     async ({ key, holder, ttl_sec }) =>
       text(await ops.acquireLease(key, holder, ttl_sec)),
+  );
+
+  server.registerTool(
+    "post_evidence",
+    {
+      description:
+        "Report the evidence key of an incident on one workload and read " +
+        "back every workload that reported the same key within the window. " +
+        "With claim=true the caller becomes the one who pages, unless " +
+        "someone already has.",
+      inputSchema: {
+        key: z.string().max(2000),
+        workload: z.string(),
+        holder: z.string(),
+        acted: z.boolean().default(false),
+        claim: z.boolean().default(false),
+      },
+    },
+    async ({ key, workload, holder, acted, claim }) =>
+      text(await ops.postEvidence(key, workload, holder, { acted, claim })),
   );
 
   const write = (

@@ -4,6 +4,14 @@ apiVersion: v1
 kind: Namespace
 metadata: {name: trading}
 ---
+# Settings every service reads. A shared ConfigMap is a common cause: one
+# bad edit here breaks all three services at their next start.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: trading-common, namespace: trading}
+data:
+  VENUE: TAIFEX
+---
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: svc, namespace: trading}
@@ -14,6 +22,10 @@ data:
     # `kubectl set env` away.
     [ -n "$BANNER" ] && echo "$BANNER"
     [ -n "$FAIL_MSG" ] && { echo "$FAIL_MSG"; exit "${FAIL_CODE:-1}"; }
+    if [ -z "$VENUE" ]; then
+      echo "FATAL config: VENUE is empty"
+      exit 2
+    fi
     if [ "${CLOCK_SKEW_MS:-0}" -gt 500 ]; then
       echo "E4417 clock skew vs exchange ${CLOCK_SKEW_MS}ms exceeds" \
            "500ms tolerance, refusing to trade"
@@ -36,7 +48,9 @@ data:
           i=$((i+1))
           echo "$(date +%T) md tick seq=$i sym=TXF" \
                "px=$((17250 + i % 7))"
-          sleep 0.5
+          # A silent slowdown: ticks keep coming, one every five seconds,
+          # and nothing in the log says that anything is wrong.
+          if [ -f /tmp/slow ]; then sleep 5; else sleep 0.5; fi
         fi
       done ;;
     gateway)
@@ -73,7 +87,10 @@ spec:
     type: RollingUpdate
     rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
   template:
-    metadata: {labels: {app: feed-handler}}
+    metadata:
+      labels: {app: feed-handler}
+      # The line a resident sentinel may expect at a steady rate.
+      annotations: {oncall.holsti/steady: "md tick"}
     spec:
       terminationGracePeriodSeconds: 1
       containers:
@@ -81,6 +98,7 @@ spec:
         image: busybox:1.36
         imagePullPolicy: IfNotPresent
         command: ["sh", "/opt/svc/svc.sh"]
+        envFrom: [{configMapRef: {name: trading-common}}]
         env:
         - {name: ROLE, value: feed}
         - {name: FEED_URL, value: "tcp://exchange-sim:9100"}
@@ -115,6 +133,7 @@ spec:
         image: busybox:1.36
         imagePullPolicy: IfNotPresent
         command: ["sh", "/opt/svc/svc.sh"]
+        envFrom: [{configMapRef: {name: trading-common}}]
         env:
         - {name: ROLE, value: gateway}
         readinessProbe:
@@ -148,6 +167,7 @@ spec:
         image: busybox:1.36
         imagePullPolicy: IfNotPresent
         command: ["sh", "/opt/svc/svc.sh"]
+        envFrom: [{configMapRef: {name: trading-common}}]
         env:
         - {name: ROLE, value: risk}
         - {name: BOOK_MB, value: "4"}

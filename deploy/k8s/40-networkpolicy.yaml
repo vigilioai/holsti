@@ -1,6 +1,7 @@
-# Nothing in the oncall namespace talks to anything it was not built to talk
-# to. A hijacked agent cannot reach the internet, and only one pod can reach
-# the Kubernetes API.
+# Nothing in the oncall namespace talks to anything it was not built to
+# talk to. A hijacked agent cannot reach the internet, and only two pods
+# can reach the Kubernetes API: the MCP server, and the heartbeat watcher,
+# whose identity can read one Lease and nothing else.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: default-deny, namespace: oncall}
@@ -59,14 +60,16 @@ spec:
   egress:
   - to: [{podSelector: {matchLabels: {app: decision}}}]
 ---
-# The MCP server is the only pod that may reach the Kubernetes API. The
-# API's address differs per distribution, so the rule is by port; tighten it
-# to your API server's IP with an ipBlock.
+# The MCP server and the heartbeat watcher are the only pods that may reach
+# the Kubernetes API. The API's address differs per distribution, so the
+# rule is by port; tighten it to your API server's IP with an ipBlock.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: mcp-egress, namespace: oncall}
 spec:
-  podSelector: {matchLabels: {app: kube-ops-mcp}}
+  podSelector:
+    matchExpressions:
+    - {key: app, operator: In, values: [kube-ops-mcp, heartbeat-watch]}
   policyTypes: [Egress]
   egress:
   - ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 6443}]

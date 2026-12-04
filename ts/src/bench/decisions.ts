@@ -12,6 +12,9 @@ interface Case {
   expect: string;
   symptom: string;
   state: string;
+  /** Replay cases only: the phrasing family and its calibration split. */
+  family?: string;
+  split?: string;
 }
 
 const cases = readFileSync(
@@ -35,6 +38,8 @@ interface Row {
   grade_ms: number;
   embed_ms: number;
   state: string;
+  family?: string;
+  split?: string;
 }
 const rows: Row[] = [];
 for (const c of cases) {
@@ -56,6 +61,7 @@ for (const c of cases) {
     grade_ms: rag.ms.grade,
     embed_ms: rag.ms.embed,
     state: c.state,
+    ...(c.family ? { family: c.family, split: c.split } : {}),
   });
 }
 

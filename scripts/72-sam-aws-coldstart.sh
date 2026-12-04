@@ -10,7 +10,7 @@
 set -euo pipefail
 [ "${YES:-0}" = "1" ] || { echo "Creates AWS resources. Re-run with YES=1."; exit 1; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-STACK="${STACK:-rr-intake}"
+STACK="${STACK:-holsti-intake}"
 RUNS="${RUNS:-20}"
 EVENT="$(mktemp)"; python3 "$ROOT/bench/gen-event.py" 4 > "$EVENT"
 cd "$ROOT/deploy/sam"

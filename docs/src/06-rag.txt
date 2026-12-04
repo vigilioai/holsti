@@ -22,12 +22,14 @@ With eight runbooks, retrieval may look unnecessary: all eight could be offered 
 @code runbooks/stale-feed.md :: --- :: ^---$
 
 <dl class="walk">
-<dt><code>symptoms: [LogAnomaly]</code></dt>
-<dd>The Kubernetes symptoms under which this runbook is filed. Retrieval only considers runbooks filed under the symptom of the incident at hand. A stalled feed has no Kubernetes symptom at all, so its runbook is filed under the name the dispatcher gives to log-only findings.</dd>
+<dt><code>symptoms: [LogAnomaly, RateDrop]</code></dt>
+<dd>The symptoms under which this runbook is filed. Retrieval only considers runbooks filed under the symptom of the incident at hand. A stalled feed has no Kubernetes symptom at all, so its runbook is filed under the names Holsti gives to its own findings: <code>LogAnomaly</code> when the log is mostly warnings, <code>RateDrop</code> when a resident sentinel sees the steady line slow down (((s-sentinel))). No other runbook is filed under <code>RateDrop</code>, so such an alarm is matched structurally, without a model question.</dd>
 <dt><code>match: Feed heartbeat gap or sequence gap warnings: market data is stale</code></dt>
 <dd>The option text shown to the decision model. It is the single most tuned line in the project, and ((s-threshold)) tells why it is phrased in the log's vocabulary.</dd>
 <dt><code>action: rollout_restart</code></dt>
 <dd>What the policy may do when this runbook is matched. A runbook without an <code>action</code> line is parsed as <code>escalate</code>: a missing field can only make the system more cautious.</dd>
+<dt><code>threshold: 0.30</code></dt>
+<dd>How sure the model must be before this runbook's action is taken. The value comes from the shadow replay of ((s-calibrate)), not from intuition; a runbook without the line uses the global threshold.</dd>
 </dl>
 
 The body has five fixed sections. They are written for a person, and two of them are also used by the pipeline: <em>Recognise</em> is what retrieval matches against most often, and <em>Remediate</em> is returned with the match.

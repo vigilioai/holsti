@@ -105,7 +105,7 @@ Rust processes about {{thr("rust", 262220).mb_per_s|.0f}} MB of log per second a
 
 The tail tells a second story. At the smallest size the TypeScript median is {{thr("typescript", 4176).p50_ns / 1000|.0f}} µs and its 99th percentile is {{thr("typescript", 4176).p99_ns / 1000|.0f}} µs, {{thr("typescript", 4176).p99_ns / thr("typescript", 4176).p50_ns|.0f}} times the median, where the same ratio for Rust is {{thr("rust", 4176).p99_ns / thr("rust", 4176).p50_ns|.1f}}. A runtime with a just-in-time compiler and a garbage collector has occasional slow calls that a compiled program without either does not.
 
-And yet the agent uses the TypeScript version. Inside an agent the log is a few hundred lines, distillation takes well under a millisecond in either language (the <code>distill</code> entry in every measured record is at most {{max(x.ms.distill for r in R.scen.results for x in r.records)}} ms), and the next step is a model call of over a second. Speeding up a step that takes a thousandth of the total is not engineering. The Rust version earns its place only at the front door, where the input can be megabytes and the process is new.
+And yet the agent uses the TypeScript version. Inside an agent the log is a few hundred lines, distillation takes well under a millisecond in either language (the <code>distill</code> entry in every measured record that has one is at most {{max(x.ms.get("distill", 0) for r in R.scen.results for x in r.records)}} ms), and the next step is a model call of over a second. Speeding up a step that takes a thousandth of the total is not engineering. The Rust version earns its place only at the front door, where the input can be megabytes and the process is new.
 
 ### s-services | Long-running services: time to ready
 

@@ -1,0 +1,3 @@
+# The build needs one file from the repository.
+*
+!deploy/docker/warm-decision.py

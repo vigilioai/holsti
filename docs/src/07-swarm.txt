@@ -23,16 +23,34 @@ That is the design decision that makes the title of this chapter affordable. The
 <dd>Results are stored by index, so the output has the order of the input whatever order the tasks finish in.</dd>
 </dl>
 
+A sweep is the dispatcher's one unit of work: find the incidents, look at all of them, decide which of them belong together, and hand the rest to one agent each.
+
 @code ts/src/swarm/dispatcher.ts :: export async function sweep( :: ^}
 
 <dl class="walk">
+<dt><code>detect(namespace, watch?.take() ?? [])</code></dt>
+<dd>Incidents come from three places: pods that Kubernetes reports as failing, healthy-looking pods whose log is mostly warnings, and the alarms of the resident sentinels (((s-sentinel))). One workload yields at most one target.</dd>
 <dt><code>const at = settled.get(`${t.workload}/${t.reason}`);</code></dt>
 <dd>An incident that was escalated is remembered for five minutes. The fault is still there on the next sweep, five seconds later, and without this memory the person on call would be paged every five seconds for the same thing.</dd>
-<dt><code>await tool(..."acquire_lease", { key, holder: HOLDER, ttl_sec: ... })</code></dt>
-<dd>Before touching a workload, the agent claims it. The holder name is host name plus process id, so every dispatcher process has its own identity.</dd>
+<dt><code>const seen: Seen[] = await pool(</code></dt>
+<dd>Every incident is looked at before any agent acts: one <code>describe_incident</code> call each, distillation, and the evidence key that ((s-breaker)) explains.</dd>
+<dt><code>await tool&lt;Board&gt;("post_evidence", { key, workload: t.workload, ... })</code></dt>
+<dd>What was seen goes onto the common-cause board, a Lease in the cluster, so dispatchers in other processes see it too.</dd>
+<dt><code>catch (err) { return { t, err }; }</code> and <code>.map((s) =&gt; failed(s.t, s.err));</code></dt>
+<dd>A look that fails is not dropped. It becomes a record for a person, "reflex agent failed before acting", with the reason and the words "nothing changed".</dd>
+<dt><code>byKey.set(s.key!, [...(byKey.get(s.key!) ?? []), s]);</code></dt>
+<dd>Incidents with the same evidence key are put together.</dd>
+<dt><code>if (board &amp;&amp; board.workloads.length &gt;= config.breakerWorkloads)</code></dt>
+<dd>Two workloads or more with the same evidence within five minutes, counted on the board and not only in this sweep, are one incident with one cause. <code>grouped</code> turns them into one page for a person and a record for each workload, and no agent acts on any of them.</dd>
+<dt><code>await tool&lt;{ acquired: boolean; holder: string }&gt;("acquire_lease", ...)</code></dt>
+<dd>Every other incident gets its own agent. Before touching a workload, the agent claims it. The holder name is host name plus process id, so every dispatcher process has its own identity.</dd>
 <dt><code>if (!lease.acquired) return null;</code></dt>
 <dd>Someone else has it. This agent ends without a record, which is the correct amount of work for it to do.</dd>
-<dt><code>if (!record.recovered) settled.set(...)</code></dt>
+<dt><code>return await handleIncident(t, observed);</code></dt>
+<dd>The agent of ((ch-reflex)) runs with the evidence the sweep already has, and with the key it posted, for its last look at the board before a write.</dd>
+<dt><code>catch (err) { ... return failed(t, err); }</code></dt>
+<dd>Whatever goes wrong inside one agent, the incident is handed to a person with what is known, and the other agents carry on.</dd>
+<dt><code>if (!r.recovered) settled.set(...)</code></dt>
 <dd>Anything that did not end in a verified recovery is marked as settled: handed over, not to be retried by the automation.</dd>
 </dl>
 
@@ -40,14 +58,14 @@ That is the design decision that makes the title of this chapter affordable. The
 
 The manifest runs two dispatcher pods so that one can die. Both see every incident. Something has to make sure that a workload is not rolled back twice, and that something must be outside both processes. The cluster already contains a consistent store with exactly the needed primitive: a [[lease|Lease]] object, which Kubernetes itself uses for leader election.
 
-@code ts/src/kube/ops.ts :: export async function acquireLease( :: ^}
+@code ts/src/kube/ops.ts :: export const leaseName :: ^}
 
 <dl class="walk">
-<dt><code>const name = "rr-" + key.replace(/[^a-z0-9]+/g, "-");</code></dt>
+<dt><code>"holsti-" + key.replace(/[^a-z0-9]+/g, "-")</code></dt>
 <dd>One Lease per workload. Kubernetes object names allow lower-case letters, digits and hyphens, so everything else in the key becomes a hyphen.</dd>
-<dt><code>const now = new Date().toISOString().replace(/\.\d+Z$/, ".000000Z");</code></dt>
+<dt><code>new Date().toISOString().replace(/\.\d+Z$/, ".000000Z")</code></dt>
 <dd>A detail that costs an hour the first time. The Lease fields <code>acquireTime</code> and <code>renewTime</code> have the type MicroTime, which the API server parses with exactly six fractional digits. JavaScript's <code>toISOString()</code> produces three. The request is rejected as malformed until the timestamp is rewritten.</dd>
-<dt><code>await kube("POST", base, { ... kind: "Lease", metadata: { name }, spec })</code></dt>
+<dt><code>await kube("POST", base, { ... kind: "Lease", metadata: { name }, ... })</code></dt>
 <dd>Try to create the Lease. Creation is atomic in the API server: if two dispatchers send this request at the same instant, one gets 201 and the other gets 409 Conflict. That single guarantee is the whole mutual exclusion.</dd>
 <dt><code>if (!(e instanceof KubeError) || e.status !== 409) throw e;</code></dt>
 <dd>A conflict means the Lease exists, which is an expected answer. Any other error is a real failure and is passed on.</dd>
@@ -58,6 +76,158 @@ The manifest runs two dispatcher pods so that one can die. Both see every incide
 <dt><code>await kube("PUT", `${base}/${name}`, { ...lease, spec });</code></dt>
 <dd>Take over an expired Lease, or renew one's own. The object that is sent back includes the <code>resourceVersion</code> that was read a moment ago. If another dispatcher took the Lease in between, the version no longer matches and the API server answers 409, which the last lines turn into "not acquired". This is [[optimistic-concurrency|optimistic concurrency]]: no lock is held while deciding, and the write fails if the world changed.</dd>
 </dl>
+
+### s-sentinel | A resident sentinel for faults that print nothing
+
+A reflex agent lives for one incident and knows nothing about yesterday. That keeps it cheap, and it leaves a blind spot: a fault that shows only as a difference from yesterday. The silent-slow-feed scenario of ((ch-faults)) is that fault. The feed keeps printing ordinary ticks, one every five seconds instead of two per second. Kubernetes sees a Running, Ready pod, and the log rule of ((s-detect)) sees no warnings, because there are none.
+
+What notices is something that stays: one sentinel per workload, kept by the dispatcher for as long as the workload runs, which learns how often one line usually appears, the line's [[golden-signals|traffic]], and compares every ten-second window of the log with that.
+
+@code ts/src/swarm/sentinel.ts :: observe(pod: string, log: string, seconds: number) :: ^  }$
+
+<dl class="walk">
+<dt><code>if (!t.sample.includes(this.steady)) continue;</code></dt>
+<dd>Only the line the workload declares steady is counted. The declaration is a pod annotation, <code>oncall.holsti/steady: "md tick"</code> on the feed handler in <code>deploy/scenarios/trading.yaml</code>. The order gateway declares nothing, because order flow follows the market and a quiet lunch hour is not a fault. A sentinel that guessed which lines are steady would page people for lunch.</dd>
+<dt><code>const trusted = history.length &gt;= SENTINEL.learnWindows &amp;&amp; base &gt;= SENTINEL.minPerSec;</code></dt>
+<dd>No judgement before six healthy windows, one minute, have been seen, and none at all for a line rarer than one in five seconds, whose count in ten seconds is mostly chance.</dd>
+<dt><code>if (trusted &amp;&amp; rate &lt; SENTINEL.dropRatio * base)</code></dt>
+<dd>A window is low when the line arrived less than 30 percent as often as the baseline. The baseline is the median of the last twelve healthy windows, a median so that one burst does not move it.</dd>
+<dt><code>if (n &gt;= SENTINEL.holdWindows)</code></dt>
+<dd>Three low windows in a row, thirty seconds, before an alarm. One quiet window is a pause; three are a fault.</dd>
+<dt><code>continue;</code> before <code>history.push(rate);</code></dt>
+<dd>A low window is not learned. Otherwise a feed that slowed down gradually would teach its sentinel, one window at a time, that slow is normal.</dd>
+</dl>
+
+<code>SentinelWatch</code> (<code>ts/src/swarm/sentinel-watch.ts</code>) keeps the sentinels. Every ten seconds it asks the MCP server for the healthy pods and, for each one that declares a steady line and has lived longer than a window, for the last ten seconds of its log, through the <code>since_sec</code> parameter that <code>pod_logs</code> gained for this. An alarm becomes a target with the symptom <code>RateDrop</code> and waits for the next sweep. From there it is an ordinary incident with two differences. Its state is the alarm in words, because its log looks normal by construction:
+
+@py
+emit(pre(rec("silent-slow-feed").state, "bench/results/scenarios.json", "state of the silent-slow-feed record"))
+@end
+
+And its recovery is judged by the rate, not by the absence of warnings (((s-verify))). In the scenario run the alarm came {{sc("silent-slow-feed").detect_ms / 1000|.1f}} s after the feed slowed down, the decision took {{rec("silent-slow-feed").ms.decide / 1000|.1f}} s, and the restart was verified {{rec("silent-slow-feed").ms.verify / 1000|.1f}} s after it was made.
+
+A sentinel that pages for nothing does not stay switched on for long, so the number that matters as much is how often it speaks when nothing is wrong. <code>scripts/50-eval.sh --quiet 10</code> runs the healthy stack under the sentinels for {{R.quiet.minutes}} minutes and restarts the feed handler every three minutes, the hardest ordinary event for a rate watcher: the old pod stops, and the new one starts with an empty log. The result was {{R.quiet.false_alarms}} alarms in {{R.quiet.minutes}} minutes, across {{R.quiet.feed_restarts}} restarts. Ten minutes is not a trading day. A real feed is quieter at night than at the open, and its sentinel would need a baseline per time of day, which this one does not keep.
+
+What a sentinel costs is measured by <code>scripts/60-bench.sh sentinel</code>, which feeds N sentinels a full baseline of realistic windows ({{R.smem.lines_per_window}} lines each) and keeps them:
+
+@py
+emit(table(["Sentinels", "Heap kept", "KB per sentinel", "CPU per window"],
+           [(f"{r.sentinels:,}", f"{r.heap_kept_kb:,} KB", f"{r.kb_per_sentinel:.2f}", f"{r.us_per_window:.0f} µs") for r in R.smem.rows],
+           num=(0, 1, 2, 3), caption="bench/results/sentinel-mem.json, one Node process (" + R.smem.node + ")."))
+@end
+
+Unlike an agent's memory, a sentinel's is held for as long as its workload runs. At {{R.smem.rows[-1].kb_per_sentinel|.1f}} KB each, ten thousand workloads cost {{R.smem.rows[-1].heap_kept_kb / 1024|.0f}} MB, and the CPU of one window is spent once per workload every ten seconds. The cost that grows is elsewhere: one <code>pod_logs</code> call per steady workload per window goes to the API server.
+
+### s-breaker | Three alarms, one cause
+
+One agent per workload is right when faults are independent. The storm scenario is that case: three workloads, three causes, three fixes in parallel. The shared-config scenario looks the same from a distance and is the opposite. One edit removes <code>VENUE</code> from the ConfigMap that all three services read, the three restart, and all three crash with the same line. Each crash, looked at alone, is the crash-config fault, and the crash-config runbook says roll back.
+
+What happens when each agent does just that was measured with the breaker switched off (<code>BREAKER=0 scripts/50-eval.sh shared-config</code>):
+
+@py
+rows = []
+for x in R.boff.results[0].records:
+    rows.append((x.workload, f"{x.runbook} ({x.runbookProbability:.2f})",
+                 x.action.replace("_", " ") if x.executed else "none",
+                 "recovered" if x.recovered else "to " + x.escalatedTo,
+                 f"{x.ms.total / 1000:.1f}"))
+emit(table(["Workload", "Runbook (p)", "Action taken", "Outcome", "Handle s"], rows, num=(4,),
+           caption="bench/results/breaker-off.json: the shared-config fault with BREAKER=0."))
+@end
+
+@py
+after = R.boff.results[0].after_restart
+# The prose below says the restart failed again; stop if it did not.
+assert after.failed and all(x.recovered for x in R.boff.results[0].records)
+@end
+
+Three rollbacks, three verified recoveries, and nobody paged. Nothing had been repaired. During the restart that followed the edit, each Deployment kept its old pods running, because none of them may make a replica unavailable during a rollout, and the old pods had read <code>VENUE</code> before the edit. Rolling back only scaled the crashing new pods away. The evaluation then restarted the feed handler once more, as a node drain or a scale-up would, and {{R.boff.results[0].after_restart.after_sec|.0f}} s later its new pod was down again: "{{R.boff.results[0].after_restart.log}}". Three automatic actions, three green records, no page, and the fault waiting for the next restart. That is worse than three pages.
+
+The remedy is that agents pass on what they saw, and not only that something is wrong. Before any agent acts, every incident is reduced to an [[evidence-key|evidence key]]:
+
+@code ts/src/swarm/breaker.ts :: export function evidenceKey :: ^}
+
+<dl class="walk">
+<dt><code>FAMILY[symptom] ?? symptom</code></dt>
+<dd>The symptom family. Kubernetes reports one crash as <code>Error</code> while the container is terminated and as <code>CrashLoopBackOff</code> while it waits to restart, and two pods with the same fault can be caught in either state.</dd>
+<dt><code>if (EVENT_EXPLAINS.has(e.reason))</code></dt>
+<dd>For a failed image pull, an unschedulable pod or a failing probe, the log is empty and the event says what is wrong, so the key is built from the event, masked the way ((s-sift)) masks a log line.</dd>
+<dt><code>const loud = d.templates.filter((t) =&gt; t.level &gt;= 1);</code></dt>
+<dd>Otherwise the key is the loudest template of the distilled log: its pattern, with the numbers already masked.</dd>
+<dt><code>text.split(name).join("&lt;workload&gt;")</code></dt>
+<dd>The workload's own name is masked as well. A line that names its own pod would otherwise make every key unique, and nothing would ever be grouped.</dd>
+</dl>
+
+For shared-config every key came out as <code>{{rec("shared-config").group.key}}</code>. The keys go on a board that every dispatcher process can read: one Lease per key in the agents' namespace, written with the same compare-and-swap on <code>resourceVersion</code> as the workload Leases of ((s-lease)).
+
+@code ts/src/kube/ops.ts :: export async function postEvidence( :: ^}
+
+<dl class="walk">
+<dt><code>const name = leaseName(`evidence-${fnv1a64(key)}`);</code></dt>
+<dd>The key is free text, so the object is named by its hash, and the key itself is kept in an annotation for the person who reads the object.</dd>
+<dt><code>if (now - v.at &gt; windowSec) delete seen[w];</code></dt>
+<dd>A report counts for five minutes. Two workloads that crash with the same line on different days are two incidents.</dd>
+<dt><code>const fresh = Object.keys(seen).length === 0;</code></dt>
+<dd>When every earlier report has expired, this is a new episode, and the person paged for the last one has not been paged for this one.</dd>
+<dt><code>const claimed = Boolean(opts.claim &amp;&amp; !pagedBy);</code></dt>
+<dd>Paging is claimed on the board too, so of all the agents and dispatchers that see one common cause, exactly one pages a person.</dd>
+<dt><code>...(lease ? { resourceVersion: lease.metadata.resourceVersion } : {})</code> and <code>if (e instanceof KubeError &amp;&amp; e.status === 409) continue;</code></dt>
+<dd>Two writers at the same moment: one wins, the other gets 409 Conflict, reads the winner's entries and writes again with its own added. No report is lost.</dd>
+</dl>
+
+The board is read in two places. The sweep reads it after looking at every incident, groups the incidents whose key two workloads or more have posted, and turns each group into one page: a record for a person on the first workload by name, and a record "grouped under" it for each of the others (((s-dispatch))). No decision model is asked and nothing is changed; what a person needs to know is that three services lost one setting at once. The agent reads it again just before a write, because a second workload can post the same key while the first one's agent is still deciding:
+
+@code ts/src/reflex/agent.ts :: // Last look before a write :: ^  }$
+
+That second read is what makes the breaker work across processes. A dispatcher that saw only one crash in its own sweep still finds the other dispatcher's report on the board, and stands down.
+
+With the breaker on, shared-config ended in {{sc("shared-config").handle_ms}} ms with three records, one page and no write (((s-results))). The price is that grouping is exact. Two symptoms of one cause that print different lines, a crash in one service and a stalled queue in another, have different keys and are handled one by one. And a genuine coincidence, two unrelated workloads crashing within five minutes with lines that are the same once their numbers are masked, is paged as one incident instead of being fixed twice. The cost of that mistake is one page, and the person who reads it sees the workloads listed.
+
+### s-fail-closed | When Holsti itself fails
+
+Every component on this page can fail, and an on-call system that fails silently is worse than none: the people who would have been paged believe someone is watching. Version 1.0.1 holds the system to one rule. A failure anywhere ends in a page that says what is known, never in an action and never in silence.
+
+Four mechanisms implement it.
+
+Deadlines. Every call to a model or to another agent has one:
+
+@code ts/src/config.ts :: // Every call to a model or to another agent :: reasonTimeoutMs
+
+The decision model gets two minutes per question and the retrieval agent two and a half. Their medians are far lower, {{R.dec.latency_ms.guard_p50}} ms for the guard's two questions together (((s-latency))), but the model answers one request at a time, so a question's wait includes every question queued in front of it. At the dispatcher's default of sixteen agents in flight, the sixteen incidents took {{R.swarmv.rows[1].wall_ms / 1000|.0f}} s together (((s-swarm-memory))). The first deadlines of this version were thirty and forty-five seconds, too close to that, and were raised to about {{120 / (R.swarmv.rows[1].wall_ms / 1000)|.0f}} times the queue. With a hundred agents in flight at once no reasonable deadline helps: {{R.swarmv30.rows[-1].acted}} of the hundred acted with the first deadlines and {{R.swarmv.rows[-1].acted}} with the present ones, and the rest went to a person as "decision path unavailable". Worse, a deadline on the caller does not stop the server. The decision benchmark started right after the first of those runs timed out as well, because the model was still answering questions whose callers had given up. A deadline fails closed only together with a limit on what is in flight, which is the dispatcher's pool (((s-dispatch))): an incident that waits in the pool has not started its deadlines yet.
+
+The reason agent gets five minutes, because a language model with tools can take that long and its answer is advice for a person, not an action. The A2A client puts one deadline around both steps of a call, reading the agent card on first contact and sending the message, and it forgets a first contact that failed, so one network blip at start-up does not make an agent unreachable for the life of the process.
+
+@code ts/src/a2a/client.ts :: export function deadline :: ^}
+
+<dl class="walk">
+<dt><code>reject(new Error(`${what} gave no answer in ${ms} ms`))</code></dt>
+<dd>The error names the agent and the deadline, and it ends up in the record that the person reads.</dd>
+<dt><code>Promise.race([work, late]).finally(() =&gt; clearTimeout(timer))</code></dt>
+<dd>Whichever settles first wins, and the timer is cleared either way, so a fast answer leaves nothing behind. The call itself is not cancelled; its answer, if it ever comes, is ignored.</dd>
+</dl>
+
+A unit test holds the client to this with a server that accepts the connection and never says a word: the call fails with "gave no answer" at the deadline, instead of waiting for the HTTP library to give up on its own.
+
+Default records. The agent creates its record before it asks anything, and the record already says "a person, nothing changed" (((s-agent))); the sweep turns any agent that throws into such a record (((s-dispatch))). The decision-down scenario tests that path end to end. With the decision model and the retrieval agent unreachable, a real crash produced the record "{{rec("decision-down").why}}", {{rec("decision-down").ms.total}} ms after the agent started.
+
+Failed sweeps. When a sweep fails as a whole, because the MCP server or the API server cannot be reached, the dispatcher logs the failure, writes no heartbeat, and tries again five seconds later.
+
+A dead man's switch. None of the above helps when the dispatcher itself is gone: crashed, hung, evicted, or running with a credential that has expired. Silence is the one failure a process cannot report about itself, so something else has to notice it. Every completed sweep renews a Lease, <code>holsti-heartbeat-dispatcher</code>, and a [[dead-mans-switch|dead man's switch]] reads it:
+
+@code ts/src/swarm/deadman.ts :: export async function check( :: ^}
+
+<dl class="walk">
+<dt><code>if (hb.ageSec === null)</code></dt>
+<dd>A heartbeat that was never written is a page too: a dispatcher that never started is as absent as one that died.</dd>
+<dt><code>else if (hb.ageSec &gt; staleSec)</code></dt>
+<dd>Forty-five seconds without a completed sweep, nine missed sweeps at the default interval of five seconds. With two dispatcher pods, the survivor takes the Lease over at its first sweep after the dead one's fifteen seconds have run out, so one working dispatcher keeps the watcher quiet.</dd>
+<dt><code>catch (err) { why = `cannot read the dispatcher heartbeat: ...`.slice(0, 200); }</code></dt>
+<dd>A watcher that cannot read the heartbeat does not conclude that all is well. It pages.</dd>
+</dl>
+
+The watcher reads the Lease from the API server itself, not through the MCP server, so it depends on nothing the dispatchers depend on except the API server. In the cluster it runs as its own pod (<code>deploy/k8s/30-agents.yaml</code>) under an identity that can read that one Lease and nothing else (((s-rbac))). In the dispatcher-dead scenario the evaluation started a real dispatcher process, waited for its heartbeat, killed it with SIGKILL and polled the watcher's check. The page came {{sc("dispatcher-dead").deadman.page_after_kill_sec|.1f}} s after the kill: "{{sc("dispatcher-dead").deadman.page.why}}".
+
+Two limits remain. On a one-node cluster the watcher shares the node's fate, and if the node dies both are silent; a watcher that must outlive the cluster runs outside it, or the heartbeat goes to an external dead man's switch service that pages when its pings stop. And the page is one line of JSON on the watcher's standard output. Turning it into a phone call is the job of whatever already carries the cluster's alerts to the on-call tool, which is outside this package.
 
 ### s-swarm-memory | What one more agent costs
 
@@ -86,6 +256,17 @@ At a thousand concurrent MCP calls Node printed a <code>MaxListenersExceededWarn
 
 The throughput column needs a warning of its own. {{sw(1000).incidents_per_s|.0f}} incidents per second is the capacity of the dispatcher and the agents when the backends answer in 100 ms. It is not the capacity of the system, because the real decision model is far slower than that.
 
+How much slower was measured with the same harness against the real decision model, the stand-in for the cluster kept (<code>scripts/60-bench.sh swarm-von</code>):
+
+@py
+v = R.swarmv
+emit(table(["Agents in flight", "Acted", "Wall s", "Incidents per s", "Peak RSS MB"],
+           [(f"{r.agents:,}", f"{r.acted:,}", f"{r.wall_ms / 1000:.1f}", f"{r.incidents_per_s:.1f}", f"{r.rss_peak_mb:.1f}") for r in v.rows],
+           num=(0, 1, 2, 3, 4), caption="bench/results/swarm-mem-von.json: Von 1.3 on two vCPUs behind the real retrieval agent, with the deadlines in force."))
+@end
+
+Sixteen agents in flight, the dispatcher's default, decided and acted on all sixteen incidents in {{R.swarmv.rows[1].wall_ms / 1000|.0f}} s, {{R.swarmv.rows[1].incidents_per_s|.1f}} per second. That is the capacity of the decision model on two cores, and more agents in flight cannot raise it: with a hundred, {{R.swarmv.rows[-1].acted}} acted and the others ran out of time in the model's queue, as ((s-fail-closed)) explains. The process itself peaked at {{R.swarmv.rows[-1].rss_peak_mb|.0f}} MB. That is the measured form of what ((s-cpu-only)) concludes from the model's latency.
+
 ### s-cpu-only | CPU only: what it takes and where it stops
 
 Everything in the reflex path runs without a GPU. The cost is concentrated in one process.
@@ -110,7 +291,7 @@ Memory is where the model is. The agents need tens of megabytes and the decision
 
 The health endpoint lies about readiness. The server answers <code>/health</code> after {{R.von.process_to_health_s}} s and its first decision takes {{R.von.first_decision_ms / 1000|.0f}} s on a cold disk, because the weights are loaded on first use. A Kubernetes probe that trusted <code>/health</code> would send traffic to a pod that cannot answer for minutes. The manifest's start-up probe therefore asks a real question (<code>deploy/k8s/10-decision.yaml</code>). This was found by measuring the first request separately from the rest, which is worth doing for any model server.
 
-Concurrency buys nothing on two cores. Eight requests from four callers took {{R.von.eight_choice_requests_four_callers_s}} s; the same eight in sequence took {{R.von.sequential_equivalent_s}} s. The model already uses both cores for one request. So the system's capacity is the decision server's: an incident whose runbook has to be chosen by the model needs one choice question and two yes/no questions, about {{(R.dec.latency_ms.grade_p50 + R.dec.latency_ms.guard_p50) / 1000|.1f}} s of model time, which is roughly {{60 / ((R.dec.latency_ms.grade_p50 + R.dec.latency_ms.guard_p50) / 1000)|.0f}} incidents per minute. The storm scenario showed the same thing from the other side: three agents at once each waited about {{med([x.ms.decide for x in sc("storm").records]) / 1000|.1f}} s for decisions that take {{med([r.records[0].ms.decide for r in R.scen.results if r.agents == 1]) / 1000|.1f}} s alone.
+Concurrency buys nothing on two cores. Eight requests from four callers took {{R.von.eight_choice_requests_four_callers_s}} s; the same eight in sequence took {{R.von.sequential_equivalent_s}} s. The model already uses both cores for one request. So the system's capacity is the decision server's: an incident whose runbook has to be chosen by the model needs one choice question and two yes/no questions, about {{(R.dec.latency_ms.grade_p50 + R.dec.latency_ms.guard_p50) / 1000|.1f}} s of model time, which is roughly {{60 / ((R.dec.latency_ms.grade_p50 + R.dec.latency_ms.guard_p50) / 1000)|.0f}} incidents per minute. The storm scenario showed the same thing from the other side: three agents at once each waited about {{med([x.ms.decide for x in sc("storm").records]) / 1000|.1f}} s for decisions that take {{med(decides()) / 1000|.1f}} s alone.
 
 For an on-call system that rate is ample, since that many distinct workloads failing in the same minute is a different kind of day. For a larger estate the remedy is more decision servers behind the same URL, which the stateless wire format allows, and more cores per server. The model card's figure of 0.096 s per decision on four vCPUs with OpenVINO suggests that the runtime matters as much as the core count; that was not verified here.
 
@@ -195,4 +376,20 @@ emit(table(["Component", "Runs on", "Why not as a function"], [
 + It is stateless and bursty, and start-up time is paid on many of its invocations; every other component is long-lived, holds state or a model, or takes too long to start :: The table of reasons is different for each of the others, and each reason is enough alone.
 - Lambda cannot run TypeScript :: It can; the template deploys a TypeScript version of intake next to the Rust one.
 - The other components are too large for a deployment package :: Size is not the obstacle. Start-up time, state and the need for a GPU or a cluster credential are.
+? A feed handler keeps printing ordinary ticks, but one every five seconds instead of two per second. Which part of Holsti notices?
+- The dispatcher's log rule, because the log has become sparse :: That rule counts warnings among the last lines, and there are none.
+- Kubernetes, because the readiness probe slows down :: The probe only checks that a file exists, and the pod stays Ready.
++ The feed's resident sentinel, which knows the usual rate of the declared steady line and raises an alarm after three windows far below it :: Only something that remembers what normal looks like can see a fault that is nothing but a difference from normal.
+? The sentinel does not learn from a window in which the steady line was far below its baseline. What would go wrong if it did?
+- The baseline would end up too high :: It would go the other way.
++ A feed that slows down gradually would teach its sentinel, one window at a time, that slow is normal :: Learning only from healthy windows keeps a slow drift visible.
+- The sentinel would need more memory :: It keeps twelve numbers per line either way.
+? Three services crash with the same FATAL line within a minute. With the breaker switched off, what did the measured run show?
+- Three pages and no action :: That is what the breaker produces. Without it each agent acted on its own workload.
++ Three rollbacks, each verified as a recovery, no page, and a crash again at the next restart :: The rollbacks scaled the crashing new pods away while the old ones kept serving. The broken ConfigMap stayed broken, and the records said all was well.
+- One rollback, because the action budget stopped the other two :: The budget is counted per workload, and each workload had one action.
+? Why does the dead man's switch read the heartbeat Lease from the API server itself, instead of through the MCP server?
++ So that it depends on nothing the dispatchers depend on except the API server :: A watcher that fails together with what it watches is silent exactly when it is needed.
+- Because the MCP server cannot read Leases :: It can; the dispatchers renew the heartbeat through it.
+- Because a direct call is faster :: Speed is not the point; independence is.
 @end

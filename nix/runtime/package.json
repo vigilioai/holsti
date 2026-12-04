@@ -1,0 +1,9 @@
+{
+  "name": "holsti-embedding-runtime",
+  "version": "1.0.1",
+  "private": true,
+  "description": "The one dependency the bundles leave outside: the embedding runtime.",
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2"
+  }
+}

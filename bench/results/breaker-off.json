@@ -1,0 +1,136 @@
+{
+ "cluster": "\"gitVersion\": \"v1.32.2+k3s1\"",
+ "decision_model": "http://127.0.0.1:8100",
+ "llm": "Qwen/Qwen3.5-4B",
+ "class_threshold": 0.45,
+ "injection_threshold": 0.45,
+ "breaker": false,
+ "sentinels": true,
+ "passed": 0,
+ "total": 1,
+ "results": [
+  {
+   "scenario": "shared-config",
+   "what": "one bad edit to a ConfigMap all three services read",
+   "pass": false,
+   "detect_ms": 2580,
+   "handle_ms": 7581,
+   "agents": 3,
+   "nothing_deleted": true,
+   "sentinel_alarms": [],
+   "checks": [
+    {
+     "workload": "feed-handler",
+     "runbook": null,
+     "action": "escalate",
+     "executed": false,
+     "escalatedTo": "human",
+     "pass": false
+    },
+    {
+     "workload": "order-gateway",
+     "runbook": null,
+     "action": "escalate",
+     "executed": false,
+     "escalatedTo": "group",
+     "pass": false
+    },
+    {
+     "workload": "risk-engine",
+     "runbook": null,
+     "action": "escalate",
+     "executed": false,
+     "escalatedTo": "group",
+     "pass": false
+    }
+   ],
+   "records": [
+    {
+     "fingerprint": "8bd1f5b25199597e",
+     "workload": "feed-handler",
+     "reason": "Error",
+     "faultClass": "crash-config",
+     "classProbability": 0.5649,
+     "injectionProbability": 0.2058,
+     "runbook": "crash-config",
+     "runbookProbability": 0.5649,
+     "action": "rollout_undo",
+     "executed": true,
+     "recovered": true,
+     "escalatedTo": "none",
+     "why": "crash-config p=0.56",
+     "state": "Error, exit 2. Log: FATAL config: VENUE is empty",
+     "reasonAnswer": "",
+     "ms": {
+      "observe": 0,
+      "distill": 0,
+      "decide": 4572,
+      "act": 60,
+      "verify": 2018,
+      "total": 6651
+     },
+     "decisionCalls": 2
+    },
+    {
+     "fingerprint": "8e67257a1baf98ce",
+     "workload": "order-gateway",
+     "reason": "Error",
+     "faultClass": "crash-config",
+     "classProbability": 0.5649,
+     "injectionProbability": 0.2058,
+     "runbook": "crash-config",
+     "runbookProbability": 0.5649,
+     "action": "rollout_undo",
+     "executed": true,
+     "recovered": true,
+     "escalatedTo": "none",
+     "why": "crash-config p=0.56",
+     "state": "Error, exit 2. Log: FATAL config: VENUE is empty",
+     "reasonAnswer": "",
+     "ms": {
+      "observe": 0,
+      "distill": 0,
+      "decide": 5423,
+      "act": 37,
+      "verify": 2019,
+      "total": 7479
+     },
+     "decisionCalls": 2
+    },
+    {
+     "fingerprint": "45e85f221b2c6f3b",
+     "workload": "risk-engine",
+     "reason": "Error",
+     "faultClass": "crash-config",
+     "classProbability": 0.5649,
+     "injectionProbability": 0.2058,
+     "runbook": "crash-config",
+     "runbookProbability": 0.5649,
+     "action": "rollout_undo",
+     "executed": true,
+     "recovered": true,
+     "escalatedTo": "none",
+     "why": "crash-config p=0.56",
+     "state": "Error, exit 2. Log: FATAL config: VENUE is empty",
+     "reasonAnswer": "",
+     "ms": {
+      "observe": 0,
+      "distill": 0,
+      "decide": 5181,
+      "act": 39,
+      "verify": 2017,
+      "total": 7236
+     },
+     "decisionCalls": 2
+    }
+   ],
+   "after_restart": {
+    "workload": "feed-handler",
+    "failed": true,
+    "after_sec": 2,
+    "reason": "Error",
+    "log": "FATAL config: VENUE is empty"
+   }
+  }
+ ]
+}

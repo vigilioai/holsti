@@ -1,0 +1,9 @@
+Qwen/Qwen3.5-4B
+--trust-remote-code
+--enable-auto-tool-choice
+--tool-call-parser=qwen3_coder
+--reasoning-parser=qwen3
+--max-model-len=16384
+--gpu-memory-utilization=0.92
+--max-num-seqs=8
+--default-chat-template-kwargs={"enable_thinking": false}

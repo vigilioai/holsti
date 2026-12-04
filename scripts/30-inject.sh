@@ -34,6 +34,15 @@ case "${1:-list}" in
       FAIL_MSG='E9001 license dongle not found on /dev/usb0' ;;
   storm)
     "$0" bad-image; "$0" oom; "$0" stale-feed ;;
+  silent-slow-feed)
+    $K exec deploy/feed-handler -- touch /tmp/slow ;;
+  shared-config)
+    # One bad edit to the ConfigMap all three services read, then the
+    # restart a GitOps controller or a config reloader would trigger.
+    $K patch configmap trading-common --type=json \
+      -p '[{"op":"remove","path":"/data/VENUE"}]'
+    $K rollout restart deploy/feed-handler deploy/order-gateway \
+      deploy/risk-engine ;;
   reset)
     $K delete deploy --all --wait=true >/dev/null 2>&1 || true
     kubectl -n oncall delete lease --all >/dev/null 2>&1 || true
@@ -44,7 +53,8 @@ case "${1:-list}" in
     echo "trading stack reset" ;;
   list)
     echo "faults: bad-image crash-config oom probe stale-feed" \
-         "unschedulable clock-skew injection novel storm"
+         "unschedulable clock-skew injection novel storm" \
+         "silent-slow-feed shared-config"
     echo "other:  reset" ;;
   *) echo "unknown fault: $1" >&2; exit 2 ;;
 esac

@@ -19,11 +19,14 @@ pip install 'von-sdk>=1.3.7'
 von serve --host 127.0.0.1 --port 8100 --device cpu --model von-1.3 &
 ACTION_BUDGET=100 MOCK_LLM=1 scripts/40-dev-up.sh &
 scripts/45-door-check.sh > bench/results/door.json
-scripts/50-eval.sh
+scripts/50-eval.sh                          # all fourteen scenarios
+BREAKER=0 scripts/50-eval.sh shared-config  # the same fault, no breaker
+scripts/50-eval.sh --quiet 10               # ten healthy minutes
 
 # 4. the numbers of this tutorial on your hardware, and this page from them
 scripts/60-bench.sh
 scripts/61-systemone-example.sh
+scripts/62-calibrate.sh                     # shadow replay, real model
 scripts/65-record-build.sh                  # needs Docker
 SAM=sam scripts/70-sam-local.sh 10 > bench/results/sam-local.json
 python3 docs/build_tutorial.py
@@ -36,21 +39,211 @@ scripts/55-incluster-check.sh > bench/results/incluster.json
 
 Steps 0 to 4 need no GPU. Step 3 is the configuration every reflex-path number in this tutorial was measured in: the agents as local processes that reach a real cluster through the ServiceAccount's identity. After step 4 the generated page shows your machine's numbers in the benchmark, scenario and door tables, and the generator stops if a result file is missing.
 
-Four result files are not rewritten by those steps. <code>von.json</code> and <code>von-warm.json</code> come from <code>bench/von.py</code>, which stops and restarts the decision server to time its start, so it is run on its own. <code>coldstart-python-harness.json</code>, <code>gate-before-nodelay.json</code> and <code>images-before-trim.json</code> are records of earlier states of this project, kept as the evidence for the three stories of things that went wrong. <code>repro.json</code> records the reproducibility check described in ((s-build-broke)).
+Some result files are not rewritten by those steps. <code>von.json</code> and <code>von-warm.json</code> come from <code>bench/von.py</code>, which stops and restarts the decision server to time its start, so it is run on its own. <code>coldstart-python-harness.json</code>, <code>gate-before-nodelay.json</code> and <code>images-before-trim.json</code> are records of earlier states of this project, kept as the evidence for the three stories of things that went wrong. <code>repro.json</code> records the reproducibility check described in ((s-build-broke)). <code>scenarios-default-budget.json</code> is the first full scenario run of version 1.0.1, started without <code>ACTION_BUDGET=100</code> and kept for the refusal it recorded (((s-run-faults))).
 
-A release is one version number for the whole repository. <code>scripts/80-release.sh 1.0.1</code> writes it into <code>ts/package.json</code>, its lock file, the Rust workspace and <code>Cargo.lock</code>, rebuilds this page and prints the commit and tag commands; it pushes nothing. When the tag reaches GitHub, <code>.github/workflows/tutorial.yml</code> builds this page for that tag, attaches it to the release and publishes it as the home page of the project's GitHub Pages site, and the build stops if the tag and the version in the files disagree. On every other push the same workflow rebuilds the page and fails if the result differs from the committed copy, which catches a source or result file changed without rebuilding. That check needs a page whose label does not depend on when it was built, so the committed copy is labelled with the version plus a hash of its own content, and only the release build carries the plain version and the date of its tag.
+Version 1.0.1 measured again everything whose code or data it changed: the scenarios, the door check, the decision and chunking benchmarks (two runbooks changed), the swarm's memory with stand-ins and with the real decision model, and the new sentinel, replay and quiet-run results. <code>coldstart.json</code>, <code>intake-throughput.json</code>, <code>gate.json</code> and <code>gate-rss.json</code> were kept from version 1.0.0. The intake function and the gateway they time did not change at all; the two agent services whose start-up <code>coldstart.json</code> also times changed by a few lines each, all of them in code that runs per request and not at start-up.
+
+A release is one version number for the whole repository. <code>scripts/80-release.sh 1.0.1</code> writes it into <code>ts/package.json</code>, its lock file, the Rust workspace and <code>Cargo.lock</code>, rebuilds this page and prints the commit and tag commands; it pushes nothing. The bundles read it from <code>ts/package.json</code> when esbuild builds them, so the MCP servers and the A2A agent card report the same version. When the tag reaches GitHub, <code>.github/workflows/tutorial.yml</code> builds this page for that tag, attaches it to the release and publishes it as the home page of the project's GitHub Pages site, and the build stops if the tag and the version in the files disagree. On every other push the same workflow rebuilds the page and fails if the result differs from the committed copy, which catches a source or result file changed without rebuilding. That check needs a page whose label does not depend on when it was built, so the committed copy is labelled with the version plus a hash of its own content, and only the release build carries the plain version and the date of its tag.
+
+The first sentence of this page's opening paragraph is the repository's About text on GitHub, the one edited in the box on the repository's front page. <code>docs/about.txt</code> keeps a copy, so that a build needs no network and the same sources always give the same page. <code>python3 docs/build_tutorial.py --sync-about</code> refreshes the copy from the GitHub API before it builds; <code>.github/workflows/about.yml</code> does the same once a day, or when started by hand, and commits the copy and the page if the text has changed, and the check on every push warns when the two differ. A release page keeps the text it was built with, because a label names exactly one page; the next release carries the new text.
 
 Step 2 changes the machine, so the script refuses to run without <code>YES=1</code>. Read it first. It was written from the k3s documentation, and the test cluster for this tutorial was started by hand from the same k3s release, not by that script.
 
 ### s-gpu-first | The first hour with the GPU
 
-Three questions should be answered in this order, because each one decides whether the next is worth asking.
+This section is the path inside the cluster. ((s-gpu-remote)) answers the same three questions without one, from another machine. Three questions should be answered in this order, because each one decides whether the next is worth asking.
 
 Does it fit and start? After <code>GPU=1 scripts/20-deploy.sh</code>, watch <code>kubectl -n oncall get pods -w</code> and <code>nvidia-smi</code>. The pod has fifteen minutes to become ready. If vLLM stops with an out-of-memory error, lower <code>--max-model-len</code> or <code>--max-num-seqs</code> in <code>deploy/k8s/20-llm.yaml</code>; the values there were calculated for 12 GB, not observed.
 
 Does the model call tools? Run <code>scripts/30-inject.sh novel</code> and read the swarm's record. The <code>reasonAnswer</code> should be a diagnosis that quotes the license error, and the reason agent's log should show calls to <code>load_skill</code>, <code>pod_logs</code> and <code>rollout_history</code>. If the answer contains tool calls as text, the parser flags do not match the model.
 
 Is the prefix cache being fed? <code>scripts/63-bench-vllm-prefix.sh</code> plays a session with shuffled tools directly and through the gateway and prints vLLM's own cache counters for each. The gateway's worth is the difference between those two hit rates.
+
+### s-gpu-remote | The GPU jobs, started from another machine
+
+The GPU host is a separate machine. Six jobs measure on it what the test machine could not, in two phases, and they are started from the machine at hand, a laptop for instance, in one of two ways: as Slurm jobs on a host that Nix has set up beside its Ubuntu (((s-gpu-slurm))), or as containers through the host's Docker daemon, below. Both ways run the same job script, <code>bench/gpu/job.sh</code>, and both bring back the same files.
+
+@py
+emit(table(["Job", "Phase", "What it measures"], [
+ ("env", "both", "the GPU, its driver, the CPU, the vLLM image digest, the commit"),
+ ("decisions", "von", inline("the decision benchmark of ((s-latency)), with the model on the GPU")),
+ ("swarm", "von", inline("the real-model swarm of ((s-swarm-memory)): 1, 16 and 100 agents in flight")),
+ ("fit", "llm", "vLLM: start-up from cached weights, GPU memory, context length, decoding speed, structured tool calls"),
+ ("prefix", "llm", inline("the gateway's effect on vLLM's prefix cache (((s-prefix)))")),
+ ("reason", "llm", "the reason agent on the novel fault, three runs: tools called, answer, and seven checks on both"),
+], caption="The jobs of bench/gpu/job.sh. Job NAME writes bench/results/gpu-NAME.json."))
+@end
+
+There are two phases because one 12 GB card holds one model at a time. In the second the decision model runs on the host's CPU, because the retrieval agent and the reason agent's guard still need it. The vLLM arguments of both ways, in <code>deploy/gpu/compose.yaml</code> and in <code>bench/gpu/vllm.args</code>, are those of the cluster's manifest: the build of this page stops if any of the three lists differs, so the jobs measure the vLLM that <code>GPU=1 scripts/20-deploy.sh</code> would run.
+
+The reason job needs no cluster. <code>scripts/gpu/record-evidence.sh</code> ran once on the test cluster with the novel fault injected and recorded two things into <code>fixtures/novel-evidence.json</code>: the hand-over the real reflex agent sent to a stand-in for the reason agent, and the read-only MCP tools as the reason agent sees them, with their names, descriptions, schemas and answers. On the GPU host a replay MCP server serves that recording, the retrieval agent and the reason agent are the real ones, and a recorder between the reason agent and the gateway keeps every reply of the model, which is where the tool calls and the token counts come from.
+
+<b>Through Docker.</b> <code>scripts/gpu/run.sh</code> needs nothing of this project on the host: no checkout, no Node, no agent of any kind. It runs on the machine at hand and points the <code>docker</code> command line at the GPU host's Docker daemon through a [[docker-context|Docker context]] over SSH. Every image is built there, from this checkout, which the build uploads over the same connection after an ignore file beside each Dockerfile has cut it down to what that build reads. The models stay there in a Docker volume between runs. Each job prints one JSON document, which arrives here as a file in <code>bench/results</code>, and nothing keeps running there afterwards.
+
+@pre
+# once, on the GPU host: the NVIDIA driver, Docker Engine, the NVIDIA
+# Container Toolkit, and the user you log in as in the docker group
+# once, here: a key the host accepts
+ssh-copy-id me@rtx-box
+
+# the host, the images, and the GPU as a container sees it
+GPU_HOST=me@rtx-box scripts/gpu/run.sh check
+# all jobs, then the page with their numbers
+GPU_HOST=me@rtx-box scripts/gpu/run.sh
+python3 docs/build_tutorial.py
+@end
+
+Every <code>docker</code> command of the script opens its own SSH connection, and a run makes dozens of them. Docker's documentation recommends letting them share one, with three lines in <code>~/.ssh/config</code>; under a <code>Host</code> line they apply to the GPU host only:
+
+@pre ~/.ssh/config
+Host rtx-box
+  ControlMaster  auto
+  ControlPath    ~/.ssh/control-%C
+  ControlPersist yes
+@end
+
+In both ways a job that fails leaves what it printed beside the results as a <code>.part</code> file, and the script ends with an error. A job that succeeds replaces its file, and the next build of this page reads it through the same kind of expressions as every other number here.
+
+@if R.rehearsal and R.rehearsal.exit == 0
+<b>Rehearsed without a GPU.</b> Before any GPU host was at hand, the script ran end to end on the test machine against itself: <code>GPU_HOST=root@localhost scripts/gpu/run.sh von</code>, from a fresh copy of the package, through OpenSSH. One file given as <code>GPU_COMPOSE_OVERRIDE</code> removed the GPU reservation, put the decision model on the CPU, and built from copies of the two Dockerfiles with lines added after each <code>FROM</code> so that their downloads trust the test machine's proxy. Nothing else differed. The script built both images over the connection, ran the env, decisions and swarm jobs, and wrote {{len(R.rehearsal.files_written)}} files in {{R.rehearsal.wall_s // 60}} min {{R.rehearsal.wall_s % 60}} s, over {{R.rehearsal.ssh_connections}} SSH connections, leaving {{"no container" if R.rehearsal.containers_left == 0 else str(R.rehearsal.containers_left) + " containers"}} behind. The decision model's image, built from <code>deploy/docker/decision.Dockerfile</code>, picked the same runbook as the local run of ((s-latency)) in {{R.rehearsal.decisions.same_pick}} of {{R.rehearsal.decisions.cases}} cases, and with a probability within 0.01 of the local one in {{R.rehearsal.decisions.same_pick_p_within_0_01}}.
+
+The ignore file beside each Dockerfile matters more than its size suggests. With it, the bench image's build read {{R.rehearsal.build_context_mb.bench|.2f}} MB of the checkout. Without it, <code>COPY ts/ ./</code> and <code>COPY rust/ ./</code> would carry the whole of both directories, {{R.rehearsal.build_context_mb.bench_without_ignore_file_ts_and_rust|,.0f}} MB on the test machine with <code>node_modules</code> and the Rust build, and from a Mac that <code>node_modules</code> holds binaries built for macOS, copied over the ones <code>npm ci</code> had just installed for Linux.
+
+The rehearsal also found a fault. Its first attempt filled the disk, because two services built the same decision-model image and exported it twice; the compose file now builds it once, for <code>von-gpu</code>, and <code>von-cpu</code> runs that image. What a rehearsal without the card cannot show is everything that needs it: the CUDA build of PyTorch, the GPU reservation, and the whole second phase.
+@endif
+
+### s-gpu-slurm | Slurm and Nix on an ordinary Ubuntu host
+
+The second way to run the same jobs leaves Docker out and puts a scheduler in. The GPU host stays the Ubuntu it is, NVIDIA driver from apt included, and [[nix|Nix]] adds three things beside it: [[slurm|Slurm]] with its authentication daemon [[munge|MUNGE]], a one-node k3s, and a closure of everything the jobs run. Each phase becomes one Slurm batch job that asks for the GPU as a [[gres|generic resource]], which is how GPU clusters are shared, and <code>scripts/gpu/slurm.sh</code>, on the laptop, submits it, waits for it and fetches its files.
+
+The host is not reinstalled as NixOS. NixOS has no <code>/usr/lib</code> and no <code>/lib64/ld-linux-x86-64.so.2</code>, and the prebuilt binaries that the Python ecosystem ships, PyTorch and vLLM among them, expect both. So three tools each keep what they do well:
+
+@py
+emit(table(["Layer", "What it holds", "Pinned by"], [
+ ("apt", "the kernel, the NVIDIA driver, Python 3.12", "Ubuntu"),
+ (inline("Nix, [[system-manager|system-manager]]"), "Slurm, MUNGE, k3s; the bench closure", "<code>flake.nix</code>"),
+ (inline("[[uv|uv]]"), "vLLM, PyTorch, the decision model", "<code>uv.lock</code>"),
+], caption="Who owns what on the GPU host."))
+@end
+
+The bench closure is Node 22, the bundles, the embedding runtime with its model, and the gateway. <code>flake.nix</code> names one commit of nixpkgs and one of system-manager, so every build of it resolves to the same trees{{f", and bench/gpu/pyenv/uv.lock lists {R.rslurm.python_lock.packages} packages, every file by its hash, vLLM {R.rslurm.python_lock.vllm} and PyTorch {R.rslurm.python_lock.torch} among them" if R.rslurm else ""}}.
+
+@pre
+# once, on the GPU host: Nix, with flakes enabled
+curl -sSfL https://artifacts.nixos.org/nix-installer | sh -s -- install
+# once, here: a key the host accepts
+ssh-copy-id me@rtx-box
+
+# the host as it is; then the switch that adds Slurm, MUNGE and k3s
+GPU_HOST=me@rtx-box scripts/gpu/slurm.sh check
+GPU_HOST=me@rtx-box scripts/gpu/slurm.sh switch
+# both phases as Slurm jobs, then the page with their numbers
+GPU_HOST=me@rtx-box scripts/gpu/slurm.sh
+python3 docs/build_tutorial.py
+@end
+
+A run is a handful of steps over one SSH connection, which every command of the script shares. It copies the checkout to the host, without <code>node_modules</code>, build output or secrets, and has the host build four things from <code>flake.nix</code>: the bench closure, Slurm, two small commands for the switch, and the host generation{{f", {R.rslurm.closure_mib.bench:,} MiB and {R.rslurm.closure_mib.host_generation:,} MiB with everything they refer to" if R.rslurm else ""}}. Only source travels. A store path is named by a hash of everything that went into it, so an unchanged input is not built again, and the bench closure's path changes exactly when something the jobs run has changed.
+
+The switch is the only step that changes the host, and the only one that asks for the sudo password. <code>holsti-switch</code> registers the new generation, activates it, and gives <code>holsti-health</code> 180 seconds to see MUNGE sign a credential, slurmctld answer, the node idle and Kubernetes ready; if any of them fails, it activates the previous generation again. system-manager keeps every generation but has no rollback of its own yet. The script switches only when the built generation differs from the active one, so a run with nothing new to apply asks for nothing.
+
+The Python layer is <code>uv sync --frozen</code> into a directory named by the hash of <code>uv.lock</code>. The first run downloads several gigabytes of wheels; every later one finds the directory. Each phase then becomes one job: the whole node, the GPU as <code>gres/gpu:1</code>, a time limit, and <code>bench/gpu/phase.sh</code> as the script, which starts the models from that environment, runs the phase's jobs into their own files and stops the models however the job ends. The run directory is named by a hash of the closure's store path, the Python environment, the phase and the device, so a phase whose inputs did not change is fetched instead of run again.
+
+@code scripts/gpu/slurm.sh :: rest_start() { :: ^}
+
+<dl class="walk">
+<dt><code>ssh -o ControlPath=none</code></dt>
+<dd>A connection of its own, not the shared one: when it ends, so does everything it started on the host.</dd>
+<dt><code>-L "$LS:$rs"</code></dt>
+<dd>A Unix socket here forwarded to a Unix socket there. No TCP port opens on either machine. The socket here is in a directory that <code>mktemp -d</code> made readable by its owner only, so no other user of the laptop can borrow the session.</dd>
+<dt><code>$SLURM/bin/slurmrestd -a rest_auth/local unix:$rs</code></dt>
+<dd>[[slurmrestd|slurmrestd]], run as the user who logged in, for the length of this run. With <code>rest_auth/local</code> it asks the kernel which user is on the other end of each connection and serves only its own; the forwarded connection is made by that user's SSH session, so the SSH key is the whole of the authentication, and there is no token to store or leak.{{f" On the test machine its own user got {R.rslurm.rest_auth_local.own_user} and any other user {R.rslurm.rest_auth_local.other_user}." if R.rslurm else ""}}</dd>
+<dt><code>cat &gt;/dev/null; kill \$p</code></dt>
+<dd>The remote side lives as long as its standard input is open. When the connection ends, for any reason, <code>cat</code> returns and slurmrestd is stopped.</dd>
+<dt><code>exec 9&gt; "$TMP/hold"</code></dt>
+<dd>This shell holds the write end of that standard input. The script's exit trap closes it, so no slurmrestd outlives a run, even one stopped with Ctrl-C.</dd>
+<dt><code>python3 scripts/gpu/rest.py "$LS" ping</code></dt>
+<dd>Waits until slurmrestd answers, and picks the newest data format it offers from its own OpenAPI document, rather than naming one that a later Slurm may have dropped.</dd>
+</dl>
+
+@code nix/slurm.nix :: "slurm/slurm.conf" = '' :: ^  '';$
+
+<dl class="walk">
+<dt><code>SlurmctldHost=localhost</code> and <code>NodeSet=holsti Feature=holsti</code></dt>
+<dd>The file names no machine. slurmd starts with <code>-Z</code>, which makes it a dynamic node: it registers itself with the CPUs and memory it detects and the feature <code>holsti</code>, and the node set puts every node with that feature into the partition.{{f" On the test machine it registered {R.rslurm.node.cpus} CPUs and {R.rslurm.node.memory_mb:,} MB." if R.rslurm else ""}} One configuration therefore fits any host.</dd>
+<dt><code>SelectType=select/cons_tres</code> with <code>CR_Core_Memory</code></dt>
+<dd>Jobs are given cores and memory, and both are counted. A job that names no memory gets the whole node's{{f": the rehearsal's first test job asked for one CPU and was given {R.rslurm.first_test_job_tres}" if R.rslurm else ""}}. The GPU jobs ask for the whole node on purpose, because a benchmark that shares its machine measures its neighbours too.</dd>
+<dt><code>ProctrackType=proctrack/cgroup</code> and <code>TaskPlugin=task/cgroup,task/affinity</code></dt>
+<dd>Every job lives in a cgroup of its own, under the one systemd hands to slurmd (<code>Delegate=yes</code> in its unit). With <code>ConstrainDevices=yes</code> in cgroup.conf, a job that did not ask for the GPU cannot open <code>/dev/nvidia0</code> at all.</dd>
+<dt><code>JobCompType=jobcomp/filetxt</code> and <code>MinJobAge=900</code></dt>
+<dd>There is no accounting database. A finished job is written as one line to a file, and stays visible to <code>scontrol</code> and to slurmrestd for fifteen minutes, far longer than the script needs to read how it ended.</dd>
+</dl>
+
+What listens on the network: SSH, and on every interface slurmctld (port 6817), slurmd (6818) and k3s (6443, 10250 and 8472/udp). Every message to the first two must carry a MUNGE credential signed with the host's key, which is made on the host and never leaves it, and k3s wants a certificate or a token. None of them is usable from outside without those. On a network shared with others, a firewall that admits SSH and k3s's own networks closes them as well; the two network rules are those of the k3s documentation:
+
+@pre
+sudo ufw allow OpenSSH
+sudo ufw allow from 10.42.0.0/16 to any
+sudo ufw allow from 10.43.0.0/16 to any
+sudo ufw enable
+@end
+
+@if R.rslurm and R.rslurm.exit == 0
+<b>Rehearsed without a GPU.</b> The test machine played the GPU host: a normal user, reached through OpenSSH, the Nix daemon, and MUNGE, slurmctld and slurmd started by hand from the store paths of the host generation, because the machine has no systemd. <code>scripts/gpu/slurm.sh von</code> ran from this checkout in {{R.rslurm.wall_s // 60}} min {{R.rslurm.wall_s % 60}} s over {{R.rslurm.ssh_logins}} SSH logins. It submitted the phase through slurmrestd as Slurm job {{R.rslurm.slurm.job}}, which ended {{R.rslurm.slurm.state.state}}, and fetched {{len(R.rslurm.files_fetched)}} files. The decision model picked the same runbook as the local run of ((s-latency)) in {{R.rslurm.decisions.same_pick}} of {{R.rslurm.decisions.cases}} cases. The bench closure, built in Nix's sandbox with no network but the downloads whose hashes are written down, embedded the runbooks offline into {{"an index identical to" if R.rslurm.offline_embedding.same_as_shipped_index else "an index different from"}} the one in the package.{{(f" Run again with nothing changed, the script found the finished run and fetched it in {R.rslurm.reused_run.seconds} s; submitted with sbatch over SSH instead of slurmrestd, the same phase ended {R.rslurm.submitted_with_sbatch.state}.") if ("reused_run" in R.rslurm and R.rslurm.reused_run.reused and "submitted_with_sbatch" in R.rslurm) else ""}}
+
+The rehearsal changed four things, and they are all it cannot vouch for: the Slurm files had no GPU and no cgroups, the decision model ran on the CPU from the Python environment of the earlier runs instead of one built from <code>uv.lock</code>, the flake's inputs came over git at the same commits because the machine's proxy refuses GitHub's tarballs, and with no systemd neither <code>holsti-switch</code> nor k3s ran. It also found six faults before a GPU host did. Node looks for <code>node_modules</code> beside the real path of the importing file, so bundles linked into the closure from another store path could not find the embedding runtime; they are copied now. sharp, which the runtime imports for images and Holsti never uses, crashed Node as its prebuilt library loaded beside Nix's C++ runtime; the closure keeps sharp's WebAssembly build instead. The first run on the CPU filed its numbers in <code>bench/results</code> as if a GPU had measured them; the script now leaves any run not made on a GPU in <code>.gpu-runs</code>. The script, edited while a run was waiting on Slurm, went on reading the new file at the old positions and failed after the job had succeeded; both drivers are now one block, which bash reads whole before running any of it. A failed run looked finished, because the fetch kept the <code>done</code> marker of an earlier run in the same directory; the fetch now deletes what the run directory no longer has. And the wait loop of the sbatch path lacked a <code>do</code>, which only running it could show.
+@endif
+
+The next step on this host is Slinky's slurm-bridge, with which Slurm also schedules the Kubernetes pods that ask for a GPU, so that the vLLM pod of ((s-gpu-first)) and a Slurm job never hold the card at once. It needs Kubernetes 1.34 and Slurm 25.05 or newer, and the host generation has {{("k3s " + R.rslurm.k3s.split("+")[0]) if R.rslurm else "k3s 1.36"}} and {{R.rslurm.slurm.version.replace("slurm", "Slurm") if R.rslurm else "Slurm 26.05"}}.
+
+@if R.genv
+### s-gpu-results | What the GPU measured
+
+The GPU jobs ran on {{R.genv.gpu}} with driver {{R.genv.driver}}, beside {{R.genv.cpu}} ({{R.genv.cpus}} logical CPUs, {{R.genv.memory_gib}} GiB), from Holsti {{R.genv.holsti}}{{(", commit " + R.genv.commit) if R.genv.commit else ""}}.
+
+@py
+if R.gdec:
+    rows = []
+    for key, name in (("grade", "choose a runbook"), ("guard", "guard, two questions")):
+        for q in ("p50", "p90"):
+            cpu = R.dec.latency_ms[f"{key}_{q}"]
+            gpu = R.gdec.latency_ms[f"{key}_{q}"]
+            rows.append((f"{name}, {q}", f"{cpu:,}", f"{gpu:,}", f"{cpu / max(gpu, 1):.1f}×"))
+    same = sum(1 for a, b in zip(R.dec.rows, R.gdec.rows) if a.pick == b.pick and abs(a.p - b.p) <= 0.01)
+    emit(table(["Decision model", "2 vCPUs, ms", "GPU, ms", "GPU faster by"], rows, num=(1, 2, 3),
+               caption=f"bench/results/decisions.json against gpu-decisions.json. The GPU run picked the same runbook with a probability within 0.01 in {same} of {len(R.gdec.rows)} cases."))
+if R.gswarm:
+    emit(table(["Agents in flight", "Acted, 2 vCPUs", "Acted, GPU", "Wall s, 2 vCPUs", "Wall s, GPU"],
+               [(f"{a.agents:,}", f"{a.acted:,}", f"{b.acted:,}", f"{a.wall_ms / 1000:.1f}", f"{b.wall_ms / 1000:.1f}")
+                for a, b in zip(R.swarmv.rows, R.gswarm.rows)],
+               num=(0, 1, 2, 3, 4), caption="bench/results/swarm-mem-von.json against gpu-swarm.json: the same harness and the same deadlines, the decision model on each."))
+if R.gfit:
+    f = R.gfit
+    rows = [("Model, context accepted", f"{f.model}, {f.max_model_len:,} tokens" if f.max_model_len else f.model),
+            ("vLLM", f.vllm_version or "unknown")]
+    if f.start_sec is not None:
+        rows.append(("Start to healthy, weights cached", f"{f.start_sec:.0f} s"))
+    if f.gpu:
+        rows.append(("GPU memory in use", f"{f.gpu.memory_used_mib:,} of {f.gpu.memory_total_mib:,} MiB"))
+    rows += [("Decoding, one request", f"{f.decode.tokens_per_s} tokens per second"),
+             ("Tool calls returned structured", f"{f.tool_calls.structured} of {f.tool_calls.tries}"),
+             ("Tool calls written into the text", f"{f.tool_calls.written_as_text} of {f.tool_calls.tries}")]
+    emit(table(["Language model", "Result"], rows, caption="bench/results/gpu-fit.json."))
+if R.gprefix:
+    emit(table(["Path", "Prompt tokens", "From cache", "Hit rate", "Median request s"],
+               [(s.path, f"{s.prompt_tokens_queried:,.0f}", f"{s.prompt_tokens_from_cache:,.0f}", f"{s.hit_rate_pct}%", f"{s.median_request_s}") for s in R.gprefix],
+               num=(1, 2, 3, 4), caption="vLLM's own prefix-cache counters for the same twelve-turn session, straight to vLLM and through the gateway."))
+if R.greason:
+    checks = list(R.greason.runs[0].checks.keys())
+    words = {k: "".join(" " + c.lower() if c.isupper() else c for c in k) for k in checks}
+    rows = [(words[k], *("yes" if run.checks[k] else "<b>no</b>" for run in R.greason.runs)) for k in checks]
+    rows.append(("seconds", *(f"{run.seconds}" for run in R.greason.runs)))
+    rows.append(("requests to the model", *(f"{run.llmRequests}" for run in R.greason.runs)))
+    emit(table(["Reason agent, novel fault", *(f"Run {i + 1}" for i in range(len(R.greason.runs)))], rows,
+               caption="bench/results/gpu-reason.json; the evidence replayed from fixtures/novel-evidence.json."))
+    emit(pre(R.greason.runs[0].answer, "bench/results/gpu-reason.json", "the answer of run 1"))
+@end
+
+@endif
 
 @if R.incluster
 ### s-incluster | The same system as pods
@@ -80,19 +273,30 @@ Two dispatcher pods were running. One of them holds the Lease named after the wo
 
 @py
 rows = [
- ("vLLM with Qwen3.5-4B on a 12 GB card: start time, memory fit, tool calling", "no GPU on the test machine", "<code>GPU=1 scripts/20-deploy.sh</code>, then the three questions above"),
- ("A real language model's judgement in the reason path", "the model was a scripted stand-in", "<code>scripts/30-inject.sh novel</code> with vLLM running"),
- ("The gateway's effect on vLLM's prefix cache, in vLLM's counters", "needs vLLM", "<code>scripts/63-bench-vllm-prefix.sh</code>"),
+] + ([] if R.gfit else [
+ ("vLLM with Qwen3.5-4B on a 12 GB card: start time, memory fit, tool calling", "no GPU on the test machine", inline("<code>scripts/gpu/slurm.sh llm</code> (((s-gpu-slurm))), or <code>scripts/gpu/run.sh llm</code>")),
+]) + ([] if R.greason else [
+ ("A real language model's judgement in the reason path", "the model was a scripted stand-in", inline("<code>scripts/gpu/slurm.sh llm</code> (((s-gpu-slurm))), or <code>scripts/gpu/run.sh llm</code>")),
+]) + ([] if R.gprefix else [
+ ("The gateway's effect on vLLM's prefix cache, in vLLM's counters", "needs vLLM", inline("<code>scripts/gpu/slurm.sh llm</code> (((s-gpu-slurm))), or <code>scripts/gpu/run.sh llm</code>")),
+]) + ([] if R.gdec else [
+ ("The decision model on a GPU", "no GPU on the test machine", inline("<code>scripts/gpu/slurm.sh von</code> (((s-gpu-slurm))), or <code>scripts/gpu/run.sh von</code>")),
+]) + [
+] + ([] if (R.genv and R.genv.runner == "slurm") else [
+ ("The GPU host's switch: its systemd units, the jobs' cgroups, the GPU as a Slurm resource, k3s", "the test machine has neither systemd nor a GPU", inline("<code>scripts/gpu/slurm.sh check</code>, then <code>switch</code> (((s-gpu-slurm)))")),
+]) + [
+ ("vLLM as the cluster's pod: the NVIDIA runtime class and the GPU in Kubernetes", "the GPU jobs run vLLM as a Slurm job or under Docker on the GPU host, not in a cluster", "<code>GPU=1 scripts/20-deploy.sh</code>, then the three questions of the first hour with the GPU"),
  ("Cold starts on AWS Lambda itself", "needs an AWS account; creates billable resources", "<code>YES=1 scripts/72-sam-aws-coldstart.sh</code>"),
  ("<code>scripts/10-k3s-up.sh</code>", "installs a system service", "read it, then <code>YES=1 scripts/10-k3s-up.sh</code>"),
  ("The Qdrant branch of the vector store", "not needed at 40 chunks", "set <code>QDRANT_URL</code>, rerun ingest and <code>scripts/60-bench.sh chunking</code>"),
  ("The decision model under OpenVINO, as its model card benchmarks it", "stock PyTorch was used", "the model card's instructions"),
 ]
 if R.incluster:
-    rows.append(("All ten scenarios, and the reason path, with the agents as pods", "in-cluster, one fault was injected and checked; the ten scenarios ran with local processes, and the reason path needs the vLLM pod", "<code>GPU=1 scripts/20-deploy.sh</code>, then <code>scripts/30-inject.sh</code> for each fault"))
+    rows.append(("All fourteen scenarios, and the reason path, with the agents as pods", "in-cluster, one fault was injected and checked; the scenarios ran with local processes, and the reason path needs the vLLM pod", "<code>GPU=1 scripts/20-deploy.sh</code>, then <code>scripts/30-inject.sh</code> for each fault"))
 else:
     rows.append(("The agents and the decision model as pods, and NetworkPolicy enforcement", "the manifests passed a server-side dry run only", "<code>scripts/20-deploy.sh</code>, then <code>scripts/55-incluster-check.sh</code>"))
-    rows.append(("The decision model's container image", "its build downloads PyTorch, and the image builder on the test machine has no outbound network; the build was attempted and stopped at that step", "<code>docker build -f deploy/docker/decision.Dockerfile -t rr-decision:1.0 .</code>"))
+    if not (R.rehearsal and R.rehearsal.exit == 0):
+        rows.append(("The decision model's container image", "its build downloads PyTorch, and the image builder on the test machine has no outbound network; the build was attempted and stopped at that step", "<code>docker build -f deploy/docker/decision.Dockerfile -t holsti-decision:1.0 .</code>"))
 emit(table(["Not run", "Why", "How to close the gap"], rows))
 @end
 
@@ -130,4 +334,16 @@ The language model could in principle also run without a GPU: the model's vLLM r
 - The MCP server is unreachable :: Then the tool call would fail, not appear as text.
 - The decision model's threshold is too high :: The decision model is not involved in parsing the language model's output.
 + The tool-call parser flag does not match the model, so vLLM returned the call inside the message text instead of as a structured tool call :: The agent loop only acts on structured tool calls. The parser is what turns the model's raw output into them.
+? The GPU job for the reason path runs on a machine with no Kubernetes cluster. Where do the reason agent's tool answers come from?
+- From a scripted stand-in that invents plausible log lines :: Invented evidence would test the stand-in, not the model.
++ From a replay MCP server serving what the read-only tools answered on the test cluster, recorded once with the novel fault injected :: The model reads exactly the evidence it would have read in the cluster, so its judgement is what is being measured.
+- From the GPU host's own cluster, which the job starts :: The job starts no cluster; the reason job runs against a replay of recorded answers, whichever way it is started.
+? The laptop submits Slurm jobs through slurmrestd. What authenticates those requests?
+- A JWT from scontrol token, stored on the laptop :: That is rest_auth/jwt, which needs a second key on the host and a token to keep; the script uses neither.
++ The SSH key: slurmrestd runs as the user who logged in, on a Unix socket, and rest_auth/local serves only processes of that user, which the forwarded connection is :: No port opens and nothing is stored. On the test machine any other user was refused.
+- The MUNGE key, copied to the laptop :: The MUNGE key never leaves the host; whoever holds it can sign as any user.
+? holsti-switch activates a new host generation and holsti-health does not pass within 180 seconds. What happens?
+- system-manager rolls back by itself :: It keeps generations but has no rollback of its own yet.
+- Nothing: the new generation stays, and the next run reports the failure :: A host left half working is what the health check exists to prevent.
++ holsti-switch activates the previous generation again and exits with an error :: Every generation stays in the store, so going back is activating the last one; the script does that only when the health check fails.
 @end

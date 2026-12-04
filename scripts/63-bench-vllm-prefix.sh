@@ -11,8 +11,17 @@ import json, random, sys, time, urllib.request
 vllm, gate, model = sys.argv[1:4]
 def counters():
     text = urllib.request.urlopen(vllm + "/metrics").read().decode()
-    get = lambda name: sum(float(l.rsplit(" ", 1)[1]) for l in text.splitlines() if l.startswith(name) and not l.startswith("#"))
-    return get("vllm:prefix_cache_queries"), get("vllm:prefix_cache_hits")
+    def get(name):
+        # The counter itself, with or without the _total suffix; never its _created twin.
+        found = [float(l.rsplit(" ", 1)[1]) for l in text.splitlines()
+                 if not l.startswith("#") and l.split("{")[0].split(" ")[0] in (name, name + "_total")]
+        return sum(found) if found else None
+    # Newer vLLM releases dropped the gpu_ prefix of these two counters.
+    for prefix in ("vllm:prefix_cache_", "vllm:gpu_prefix_cache_"):
+        queries, hits = get(prefix + "queries"), get(prefix + "hits")
+        if queries is not None and hits is not None:
+            return queries, hits
+    sys.exit("vLLM's /metrics has no prefix-cache counters")
 def tool(n):
     return {"type": "function", "function": {"name": n, "description": f"Tool {n} for the on-call agent. " * 6,
             "parameters": {"type": "object", "properties": {"namespace": {"type": "string"}, "pod": {"type": "string"}}, "required": ["namespace"]}}}

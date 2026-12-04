@@ -4,7 +4,8 @@
 # Close other heavy programs first; these are timing measurements.
 #   scripts/60-bench.sh                       all
 #   scripts/60-bench.sh coldstart gate        only these
-# `decisions` needs the real decision model on SYSTEMONE_URL (default :8100).
+# `decisions` and `swarm-von` need the real decision model on SYSTEMONE_URL
+# (default :8100).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 B="$ROOT/ts/dist/bundle"; R="$ROOT/bench/results"; mkdir -p "$R"
@@ -62,8 +63,25 @@ if pick swarm; then
      node --expose-gc "$B/bench-swarm-mem.mjs" 1 10 100 1000) > "$R/swarm-mem.json"
 fi
 
+if pick sentinel; then
+  echo "== sentinel memory and time per window"
+  (cd ts && node --expose-gc "$B/bench-sentinel-mem.mjs" 1 100 1000 10000) > "$R/sentinel-mem.json"
+fi
 if pick decisions; then
   echo "== decision layer on the labelled set (real model)"
   (cd ts && INDEX_PATH="$ROOT/ts/index.json" node "$B/bench-decisions.mjs" "$ROOT/fixtures/decisions.jsonl") > "$R/decisions.json"
+fi
+
+# Last, because a hundred agents in flight leave the decision model working
+# through requests their callers have given up on, which would distort any
+# timing measured after it.
+if pick swarm-von; then
+  echo "== swarm memory against the real decision model (SYSTEMONE_URL)"
+  S1="${SYSTEMONE_URL:-http://127.0.0.1:8100}"
+  bg env PORT=17111 node "$B/mock-mcp.mjs"
+  bg env PORT=17112 SYSTEMONE_URL="$S1" INDEX_PATH="$ROOT/ts/index.json" node "$B/rag-server.mjs"
+  sleep 3
+  (cd ts && MCP_URL=http://127.0.0.1:17111/mcp RAG_URL=http://127.0.0.1:17112 SYSTEMONE_URL="$S1" REASON_URL= VERIFY_TIMEOUT_SEC=20 \
+     node --expose-gc "$B/bench-swarm-mem.mjs" 1 16 100) > "$R/swarm-mem-von.json"
 fi
 echo "results in $R"

@@ -85,12 +85,12 @@ if [ "${IMAGES:-0}" = "1" ]; then
         "$KEEP"/libonnxruntime_providers_tensorrt.so
   find "$RT/node_modules/onnxruntime-web" \
     \( -name '*.wasm' -o -name '*.map' \) -delete
-  docker build -q -f deploy/docker/agents.Dockerfile -t rr-agents:1.0 .
-  docker build -q -f deploy/docker/rust.Dockerfile -t rr-rust:1.0 .
+  docker build -q -f deploy/docker/agents.Dockerfile -t holsti-agents:1.0 .
+  docker build -q -f deploy/docker/rust.Dockerfile -t holsti-rust:1.0 .
   # The image has to be able to embed on its own, with no network.
   docker run --rm --network none -e INDEX_PATH=/tmp/index.json \
-    rr-agents:1.0 node bundle/ingest.mjs runbooks | index_summary
-  docker image inspect rr-agents:1.0 rr-rust:1.0 \
+    holsti-agents:1.0 node bundle/ingest.mjs runbooks | index_summary
+  docker image inspect holsti-agents:1.0 holsti-rust:1.0 \
     --format '{{index .RepoTags 0}} {{.Size}}' \
     | awk '{printf "%s  %.1f MB\n", $1, $2 / 1048576}'
 fi

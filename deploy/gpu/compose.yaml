@@ -1,0 +1,109 @@
+# The GPU jobs, on the GPU host. scripts/gpu/run.sh drives this file from
+# another machine through a Docker context over SSH; nothing here publishes
+# a port, and results leave as the output of the bench service.
+#
+# Two phases, because one 12 GB card holds one model at a time:
+#   von   the decision model on the GPU, for the decision and swarm jobs
+#   llm   vLLM on the GPU, the decision model on the CPU beside it, for the
+#         fit, prefix and reason jobs
+# The vLLM arguments are those of deploy/k8s/20-llm.yaml, and the tutorial's
+# build stops if the two lists differ.
+name: holsti-gpu
+
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu, utility]
+
+x-decision: &decision
+  image: holsti-decision-cuda:${HOLSTI_VERSION:-dev}
+  # Started means the model has answered one real question, as in the
+  # cluster's startup probe: the weights load on the first one.
+  healthcheck:
+    test:
+      - CMD
+      - python
+      - -c
+      - |
+        import json, urllib.request as u
+        body = {"state": "warm-up", "questions": {"q": {"type": "noul", "instructions": "Is this a warm-up?"}}}
+        u.urlopen(u.Request("http://127.0.0.1:8100/v1/systemone", json.dumps(body).encode(), {"content-type": "application/json"}), timeout=280)
+    interval: 10s
+    timeout: 290s
+    retries: 30
+    start_period: 10s
+
+services:
+  von-gpu:
+    <<: [*decision, *gpu]
+    profiles: [von]
+    # Built here only: two services that build one image export it twice,
+    # and the second copy of 3 GB is what fills a disk.
+    build:
+      context: ../..
+      dockerfile: deploy/docker/decision.Dockerfile
+      args:
+        TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cu128}
+    environment: {DEVICE: cuda}
+
+  von-cpu:
+    <<: *decision
+    profiles: [llm]
+    # The image von-gpu built; never looked for in a registry.
+    pull_policy: never
+    environment: {DEVICE: cpu}
+
+  vllm:
+    <<: *gpu
+    profiles: [llm]
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    command:
+      - Qwen/Qwen3.5-4B
+      - --trust-remote-code
+      - --enable-auto-tool-choice
+      - --tool-call-parser=qwen3_coder
+      - --reasoning-parser=qwen3
+      - --max-model-len=16384
+      - --gpu-memory-utilization=0.92
+      - --max-num-seqs=8
+      - '--default-chat-template-kwargs={"enable_thinking": false}'
+    environment:
+      VLLM_USE_RUST_FRONTEND: "1"
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    shm_size: 2gb
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - import urllib.request as u; u.urlopen("http://127.0.0.1:8000/health", timeout=5)
+      interval: 5s
+      timeout: 6s
+      retries: 360
+      start_period: 20s
+
+  bench:
+    <<: *gpu
+    profiles: [von, llm]
+    build:
+      context: ../..
+      dockerfile: deploy/gpu/bench.Dockerfile
+    image: holsti-gpu-bench:${HOLSTI_VERSION:-dev}
+    environment:
+      VLLM_URL: http://vllm:8000
+      MODEL: Qwen/Qwen3.5-4B
+      SYSTEMONE_URL: ${SYSTEMONE_URL:-http://von-gpu:8100}
+      HOLSTI_VERSION: ${HOLSTI_VERSION:-dev}
+      HOLSTI_COMMIT: ${HOLSTI_COMMIT:-}
+      DOCKER_SERVER: ${DOCKER_SERVER:-}
+      VLLM_IMAGE_DIGEST: ${VLLM_IMAGE_DIGEST:-}
+      TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cu128}
+
+volumes:
+  hf-cache:

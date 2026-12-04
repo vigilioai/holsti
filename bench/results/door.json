@@ -74,6 +74,45 @@
    "allowed": "no"
   }
  ],
+ "watcher_identity": "system:serviceaccount:oncall:heartbeat-watch",
+ "watcher_rbac": [
+  {
+   "verb": "get",
+   "resource": "leases/holsti-heartbeat-dispatcher",
+   "namespace": "oncall",
+   "allowed": "yes"
+  },
+  {
+   "verb": "update",
+   "resource": "leases/holsti-heartbeat-dispatcher",
+   "namespace": "oncall",
+   "allowed": "no"
+  },
+  {
+   "verb": "get",
+   "resource": "leases/holsti-trading-feed-handler",
+   "namespace": "oncall",
+   "allowed": "no"
+  },
+  {
+   "verb": "list",
+   "resource": "leases",
+   "namespace": "oncall",
+   "allowed": "no"
+  },
+  {
+   "verb": "get",
+   "resource": "pods",
+   "namespace": "trading",
+   "allowed": "no"
+  },
+  {
+   "verb": "get",
+   "resource": "secrets",
+   "namespace": "oncall",
+   "allowed": "no"
+  }
+ ],
  "mcp": {
   "token_configured": true,
   "tools_without_token": [
@@ -90,6 +129,7 @@
    "list_healthy",
    "list_unhealthy",
    "pod_logs",
+   "post_evidence",
    "rollout_history",
    "rollout_restart",
    "rollout_status",

@@ -18,7 +18,8 @@ tree = """holsti/
     mcp/                   kube-ops MCP server and its client
     reflex/                state, policy and the reflex agent
     rag/                   ingest, embed, store, LangGraph graph, A2A server
-    swarm/                 dispatcher: detect, lease, fan out
+    swarm/                 dispatcher: detect, lease, fan out; sentinels,
+                           common-cause breaker, dead man's switch
     reason/                ADK agent and the OpenAI-compatible model adapter
     a2a/                   bearer-token middleware and A2A client
     mock/                  stand-ins: language model, decision model, MCP
@@ -28,19 +29,27 @@ tree = """holsti/
   deploy/scenarios/        the toy trading stack
   deploy/k8s/              RBAC, decision model, vLLM, agents, network rules
   deploy/docker/           three Dockerfiles
+  deploy/gpu/              the GPU jobs: compose file and bench image
+  flake.nix  nix/          the GPU host's Slurm, MUNGE and k3s, and the
+                           closure the GPU jobs run
   deploy/sam/              AWS SAM template for the front door
   scripts/                 numbered: cluster, deploy, inject, run, measure,
-                           release
+                           release; gpu/ runs the GPU jobs from elsewhere,
+                           as Slurm jobs or as containers
   .github/workflows/       rebuilds this page; builds it for each release
-  bench/                   benchmark harnesses and results/
-  fixtures/                labelled states for the decision benchmark
+  bench/                   benchmark harnesses, replay/, gpu/, results/
+  fixtures/                labelled states for the decision benchmark and
+                           the shadow replay; the novel fault's evidence
   docs/                    this tutorial, its generator, fonts/, images/"""
 import pathlib
 root = pathlib.Path(RES).parent.parent
 for path in ["build.sh", "rust/crates/sift", "rust/crates/intake",
              "rust/crates/vllm-gate", "rust/crates/rusage", "ts/skills",
              "runbooks", "deploy/scenarios", "deploy/k8s", "deploy/docker",
-             "deploy/sam", "scripts", "bench/results", "fixtures", "docs",
+             "deploy/sam", "deploy/gpu", "flake.nix", "nix", "scripts", "scripts/gpu",
+             "bench/results", "bench/replay", "bench/gpu",
+             "fixtures/replay.jsonl", "fixtures/novel-evidence.json",
+             "fixtures", "docs",
              "docs/fonts", "docs/images", ".github/workflows"] + [
              f"ts/src/{d}" for d in ["intake", "kube", "mcp", "reflex", "rag",
              "swarm", "reason", "a2a", "mock", "eval", "bench"]]:
@@ -51,7 +60,7 @@ emit(pre(tree, "holsti/", "the package", kind="tree"))
 
 ### s-prereq | What the machine needs
 
-The build needs Node 22.12 or newer, Rust through rustup, Python 3 and network access to npm, crates.io and Hugging Face. Docker is needed only for container images and for the Lambda emulator. A GPU is needed only by the vLLM pod; the whole reflex path, including the decision model, runs on CPU. <code>scripts/00-prereqs.sh</code> prints what is present and what each missing piece would be used for, and changes nothing.
+The build needs Node 22.12 or newer, Rust through rustup, Python 3 and network access to npm, crates.io and Hugging Face. Docker is needed only for container images and for the Lambda emulator. A GPU is needed only by the vLLM pod; the whole reflex path, including the decision model, runs on CPU. The GPU jobs can be started from a machine without one (((s-gpu-remote))), which then needs only SSH and the docker command line. <code>scripts/00-prereqs.sh</code> prints what is present and what each missing piece would be used for, and changes nothing.
 
 ### s-build | The build script, step by step
 
@@ -91,7 +100,7 @@ The build needs Node 22.12 or newer, Rust through rustup, Python 3 and network a
 <dt><code>npx tsc &amp;&amp; node esbuild.mjs</code></dt>
 <dd>Two compilers with two jobs. <code>tsc</code> type-checks everything and writes plain JavaScript that the unit tests run. [[esbuild|esbuild]] then bundles each entry point with all of its dependencies into one minified <code>.mjs</code> file under <code>ts/dist/bundle</code>. A service that starts from one file starts faster than one that resolves hundreds of files under <code>node_modules</code>, and a bundle is one thing to copy into an image.</dd>
 <dt><code>npm test</code></dt>
-<dd>{{R.build.ts_tests}} unit tests that need no cluster, no model and no network: the distiller, the policy table, the state renderer, the runbook parser, the model adapter's message conversion, the mock decision model, and the rule that the MCP server shows write tools only to a caller that may write.</dd>
+<dd>{{R.build.ts_tests}} unit tests that need no cluster, no model and no network: the distiller, the policy table with its calibrated floors, the state renderer, the runbook parser, the model adapter's message conversion, the mock decision model, the rule that the MCP server shows write tools only to a caller that may write, the sentinel's baseline, the breaker's evidence key, the deadlines, and the replay server of the GPU jobs.</dd>
 <dt><code>scripts/check-twins.sh</code></dt>
 <dd>The intake step exists twice, in Rust and in TypeScript, so that their cold starts can be compared on identical work. The comparison is only fair if they do identical work, so this script feeds five events through both, including an empty log and one with CJK text, quotes, tabs and a carriage return, and compares SHA-1 digests of the outputs. It fails the build on any difference.</dd>
 <dt><code>node dist/bundle/ingest.mjs "$ROOT/runbooks"</code></dt>
@@ -131,7 +140,7 @@ emit(pre("\n".join(lines), "IMAGES=1 ./build.sh", "build.json", kind="shell"))
 
 <b>The test runner and a directory.</b> <code>node --test dist/test/</code> fails on Node 22 when given a directory in this layout; it wants files or a glob. The test script names the file. It is a small thing that costs twenty minutes when the error message says "cannot find module" and the module is plainly there.
 
-<b>Is the build reproducible?</b> It was checked, not assumed. After deleting <code>node_modules</code> and running <code>npm ci</code> again in a separate directory, {{R.repro.identical}} of {{R.repro.bundles}} bundles were byte-for-byte identical to the ones the benchmarks had measured. That is what allows a number in this document to be attributed to a file in the package.
+<b>Is the build reproducible?</b> It was checked, not assumed. The package was extracted into an empty directory and built there from nothing, <code>npm ci</code> included, by the same script that recorded the output above. Of its {{R.repro.bundles}} bundles, {{R.repro.identical}} were byte-for-byte identical to those in the working tree, and of the {{R.repro.measured}} behind the benchmark results, {{R.repro.measured_identical}} matched the hashes taken after the last benchmark run. That is what allows a number in this document to be attributed to a file in the package.
 
 ### s-quiz-build | Check
 

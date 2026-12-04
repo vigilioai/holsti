@@ -50,3 +50,28 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: oncall-leases
+---
+# The dead man's switch has an identity of its own that can read one
+# object: the Lease the dispatchers renew after every sweep. It shares no
+# credential with the agents it watches.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: heartbeat-watch, namespace: oncall}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: heartbeat-read, namespace: oncall}
+rules:
+- apiGroups: [coordination.k8s.io]
+  resources: [leases]
+  resourceNames: [holsti-heartbeat-dispatcher]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: heartbeat-read, namespace: oncall}
+subjects: [{kind: ServiceAccount, name: heartbeat-watch, namespace: oncall}]
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: heartbeat-read

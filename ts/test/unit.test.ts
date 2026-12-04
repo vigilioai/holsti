@@ -20,6 +20,16 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildServer } from "../src/mcp/server.js";
 import { sameSecret } from "../src/secret.js";
+import { a2aText, deadline } from "../src/a2a/client.js";
+import { answer as replayed } from "../src/mock/replay-mcp.js";
+import { createServer, type AddressInfo, type Socket } from "node:net";
+import { message } from "../src/reflex/agent.js";
+import { evidenceKey } from "../src/swarm/breaker.js";
+import {
+  Sentinel,
+  SENTINEL,
+  describeAlarm,
+} from "../src/swarm/sentinel.js";
 
 const evidence = (over: Partial<Evidence> = {}): Evidence => ({
   namespace: "trading",
@@ -45,6 +55,7 @@ const rag = (
   probability: number,
   action = "rollout_undo",
   factor = 0,
+  threshold = 0,
 ): RagResult => ({
   runbook: id
     ? {
@@ -53,6 +64,7 @@ const rag = (
         match: "",
         action,
         maxMemoryFactor: factor,
+        threshold,
         similarity: 0.5,
       }
     : null,
@@ -364,6 +376,7 @@ test("mcp: write tools exist only for a caller that may write", async () => {
   ]);
   for (const name of [
     "acquire_lease",
+    "post_evidence",
     "rollout_restart",
     "rollout_undo",
     "set_memory_limit",
@@ -378,4 +391,139 @@ test("secret comparison: equal, different, different length", () => {
   assert.equal(sameSecret("Bearer abd", "Bearer abc"), false);
   assert.equal(sameSecret("Bearer ab", "Bearer abc"), false);
   assert.equal(sameSecret("", "Bearer abc"), false);
+});
+
+// --- 1.0.1: the sentinel, the breaker and the fail-closed paths ---------
+
+const ticks = (n: number, from = 1): string =>
+  Array.from(
+    { length: n },
+    (_, i) => `09:00:00 md tick seq=${from + i} sym=TXF px=17250`,
+  ).join("\n");
+
+test("sentinel: learns a baseline, then alarms only after a sustained drop", () => {
+  const s = new Sentinel("feed-handler", "md tick");
+  const w = SENTINEL.windowSec;
+  for (let i = 0; i < SENTINEL.learnWindows; i++)
+    assert.equal(s.observe("p1", ticks(2 * w), w), null);
+  assert.ok(s.ready);
+  // Tenfold slower: no alarm until holdWindows windows in a row.
+  for (let i = 1; i < SENTINEL.holdWindows; i++)
+    assert.equal(s.observe("p1", ticks(2), w), null);
+  const alarm = s.observe("p1", ticks(2), w);
+  assert.ok(alarm);
+  assert.equal(alarm.baselinePerSec, 2);
+  assert.equal(alarm.nowPerSec, 0.2);
+  assert.match(describeAlarm(alarm), /usually 2/);
+  // The low windows were not learned: the baseline is still 2 per second.
+  assert.equal(s.baseline(alarm.template), 2);
+});
+
+test("sentinel: one normal window resets the count; other lines are ignored", () => {
+  const s = new Sentinel("feed-handler", "md tick");
+  const w = SENTINEL.windowSec;
+  for (let i = 0; i < SENTINEL.learnWindows; i++)
+    s.observe("p1", ticks(20), w);
+  s.observe("p1", ticks(2), w);
+  s.observe("p1", ticks(20), w);
+  for (let i = 1; i < SENTINEL.holdWindows; i++)
+    assert.equal(s.observe("p1", ticks(2), w), null);
+  const other = new Sentinel("order-gateway", "md tick");
+  for (let i = 0; i < 20; i++)
+    assert.equal(
+      other.observe("p2", "order ack id=1 latency_us=300", w),
+      null,
+    );
+  assert.equal(other.ready, false);
+});
+
+test("breaker: one shared crash line is one key on every workload", () => {
+  const crash = (workload: string, reason: string) => {
+    const e = evidence({
+      workload,
+      pod: `${workload}-7d9f8c-x2x9q`,
+      reason,
+      log: "FATAL config: VENUE is empty",
+    });
+    const d = intake({ ...e, reason: symptomKey(e) });
+    return evidenceKey(e, d);
+  };
+  // Error and CrashLoopBackOff are two moments of the same crash.
+  assert.equal(
+    crash("feed-handler", "Error"),
+    crash("risk-engine", "CrashLoopBackOff"),
+  );
+  const other = evidence({ log: "FATAL config: FEED_URL is empty" });
+  assert.notEqual(
+    crash("feed-handler", "Error"),
+    evidenceKey(other, intake({ ...other, reason: symptomKey(other) })),
+  );
+});
+
+test("fail-closed: deadlines fire, refused connections name their cause", async () => {
+  await assert.rejects(
+    deadline(new Promise(() => undefined), 20, "test agent"),
+    /test agent gave no answer in 20 ms/,
+  );
+  assert.equal(await deadline(Promise.resolve(7), 20, "x"), 7);
+  const refused = Object.assign(new TypeError("fetch failed"), {
+    cause: { code: "ECONNREFUSED" },
+  });
+  assert.equal(message(refused), "fetch failed: ECONNREFUSED");
+});
+
+test("replay MCP: the log of the dead container, cut to the tail asked for", () => {
+  const rec = {
+    tools: [],
+    answers: {
+      pod_logs: JSON.stringify({ log: "a\nb\nc" }),
+      pod_logs_previous: JSON.stringify({ log: "x\ny\nE9001 license" }),
+      rollout_history: JSON.stringify([{ revision: 2 }]),
+    },
+  };
+  assert.equal(
+    JSON.parse(replayed(rec, "pod_logs", { previous: true, tail: 1 })!).log,
+    "E9001 license",
+  );
+  assert.equal(JSON.parse(replayed(rec, "pod_logs", {})!).log, "a\nb\nc");
+  assert.equal(
+    replayed(rec, "rollout_history", { deployment: "x" }),
+    rec.answers.rollout_history,
+  );
+  assert.equal(replayed(rec, "list_healthy", {}), undefined);
+});
+
+test("fail-closed: an agent that accepts and never answers hits the deadline", async () => {
+  // Loopback only: a server that takes the connection and says nothing,
+  // so even the agent card on first contact never arrives.
+  const sockets: Socket[] = [];
+  const silent = createServer((s) => void sockets.push(s));
+  await new Promise<void>((r) => silent.listen(0, "127.0.0.1", r));
+  const { port } = silent.address() as AddressInfo;
+  try {
+    await assert.rejects(
+      a2aText(`http://127.0.0.1:${port}`, "hello", 200),
+      /gave no answer in 200 ms/,
+    );
+  } finally {
+    for (const s of sockets) s.destroy();
+    silent.close();
+  }
+});
+
+test("policy: a calibrated runbook's own floor replaces the global one", () => {
+  // 0.70 clears the global 0.45 but not this runbook's calibrated 0.80.
+  const v = decide(
+    evidence(),
+    rag("crash-config", 0.7, "rollout_undo", 0, 0.8),
+    0.1,
+  );
+  assert.equal(v.execute, false);
+  assert.match(v.why, /under 0.8/);
+  const w = decide(
+    evidence(),
+    rag("crash-config", 0.85, "rollout_undo", 0, 0.8),
+    0.1,
+  );
+  assert.equal(w.action, "rollout_undo");
 });

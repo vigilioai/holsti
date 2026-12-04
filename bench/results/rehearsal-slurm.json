@@ -1,0 +1,133 @@
+{
+ "what": "scripts/gpu/slurm.sh von, from this checkout, against the test machine as its own GPU host",
+ "host": "GPU_HOST=holsti@localhost: a normal user, OpenSSH on 127.0.0.1, the Nix daemon, MUNGE, slurmctld and slurmd from the store paths of the host generation",
+ "differences": [
+  "no systemd: the daemons were started by hand from the generation's store paths, so holsti-switch and holsti-health did not run",
+  "no GPU and no cgroups: the Slurm files of packages.rehearsal-etc (gpus = 0, proctrack/linuxproc)",
+  "the decision model on the CPU, from the Python environment the earlier runs used instead of one built from uv.lock",
+  "flake inputs fetched over git, at the same commits, because this machine's proxy refuses GitHub tarballs"
+ ],
+ "exit": 0,
+ "wall_s": 311,
+ "ssh_logins": 2,
+ "submit": "slurmrestd, rest_auth/local, over a forwarded Unix socket",
+ "slurm": {
+  "version": "slurm 26.05.5",
+  "job": 5,
+  "state": {
+   "job": "5",
+   "state": "COMPLETED",
+   "exit": 0,
+   "node": "vm",
+   "start": 1794597036,
+   "end": 1794597338
+  },
+  "run": {
+   "phase": "von",
+   "slurm_job": "5",
+   "node": "vm",
+   "device": "cpu",
+   "gpus": null,
+   "started": "2026-11-13T19:10:37Z",
+   "ended": "2026-11-13T19:14:52Z",
+   "failed": []
+  }
+ },
+ "store_paths": {
+  "bench": "/nix/store/7waxljiv163n7fmxxlq132ah96hcd2fp-holsti-bench-1.0.1",
+  "host_generation": "/nix/store/7ycns97gh5ywlfpdjkd6mx51zdnmj587-system-manager"
+ },
+ "closure_mib": {
+  "bench": 726,
+  "host_generation": 782
+ },
+ "k3s": "1.36.5+k3s1",
+ "node": {
+  "cpus": 2,
+  "memory_mb": 8022,
+  "registered": "slurmd -Z, a dynamic node"
+ },
+ "first_test_job_tres": "cpu=1,mem=8022M,node=1,billing=1",
+ "rest_auth_local": {
+  "own_user": 200,
+  "other_user": 401
+ },
+ "offline_embedding": {
+  "chunks": 40,
+  "embed_ms": 658,
+  "same_as_shipped_index": true
+ },
+ "python_lock": {
+  "vllm": "0.33.0",
+  "torch": "2.14.0",
+  "von-sdk": "1.3.7",
+  "packages": 202
+ },
+ "files_fetched": [
+  "gpu-decisions.json",
+  "gpu-env.json",
+  "gpu-swarm.json"
+ ],
+ "decisions": {
+  "cases": 37,
+  "same_pick": 37,
+  "same_pick_p_within_0_01": 37,
+  "latency_ms": {
+   "grade_p50": 387,
+   "grade_p90": 486,
+   "guard_p50": 1401,
+   "guard_p90": 1682,
+   "embed_p50": 7
+  }
+ },
+ "swarm": [
+  {
+   "agents": 1,
+   "acted": 1,
+   "wall_ms": 3916
+  },
+  {
+   "agents": 16,
+   "acted": 16,
+   "wall_ms": 30546
+  },
+  {
+   "agents": 100,
+   "acted": 8,
+   "wall_ms": 123171
+  }
+ ],
+ "env": {
+  "gpu": null,
+  "driver": null,
+  "gpu_memory": null,
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cpus": 2,
+  "memory_gib": 7.8,
+  "node": "v22.23.4",
+  "holsti": "1.0.1",
+  "commit": null,
+  "docker": null,
+  "vllm_image": null,
+  "torch_index": null,
+  "runner": "slurm",
+  "slurm_job": "5",
+  "python_layer": {
+   "torch": "2.15.0+cpu",
+   "von-sdk": "1.3.7",
+   "transformers": "5.22.2"
+  }
+ },
+ "reused_run": {
+  "exit": 0,
+  "seconds": 5,
+  "reused": true,
+  "submitted": false
+ },
+ "submitted_with_sbatch": {
+  "exit": 0,
+  "seconds": 296,
+  "job": 8,
+  "state": "COMPLETED"
+ }
+}

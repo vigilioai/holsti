@@ -10,7 +10,7 @@ spec:
     spec:
       containers:
       - name: von
-        image: rr-decision:1.0
+        image: holsti-decision:1.0
         imagePullPolicy: IfNotPresent
         ports: [{containerPort: 8100}]
         # /health answers 2.6 s after start, but the weights load on the first

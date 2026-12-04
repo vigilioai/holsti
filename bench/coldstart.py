@@ -100,7 +100,7 @@ def main():
     a = ap.parse_args()
     ev = open(a.event, "rb").read()
     node = ["node"]
-    cache = "/tmp/rr-compile-cache"
+    cache = "/tmp/holsti-compile-cache"
     rows = []
     add = lambda *x, **k: (
         rows.append(bench(*x, **k)),

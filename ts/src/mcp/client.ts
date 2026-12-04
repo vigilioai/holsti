@@ -2,12 +2,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { config } from "../config.js";
+import { VERSION } from "../version.js";
 
 let session: Promise<Client> | undefined;
 
 function connect(): Promise<Client> {
   session ??= (async () => {
-    const client = new Client({ name: "reflex-swarm", version: "1.0.0" });
+    const client = new Client({ name: "reflex-swarm", version: VERSION });
     const headers: Record<string, string> = {};
     if (config.mcpWriteToken)
       headers.authorization = `Bearer ${config.mcpWriteToken}`;

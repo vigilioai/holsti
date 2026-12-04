@@ -20,6 +20,8 @@ export interface Candidate {
   match: string;
   action: string;
   maxMemoryFactor: number;
+  /** Calibrated minimum probability for this runbook; 0 for the global. */
+  threshold: number;
   similarity: number;
 }
 export interface RagResult {
@@ -61,6 +63,7 @@ export function toCandidates(hits: Hit[]): Candidate[] {
         match: chunk.match,
         action: chunk.action,
         maxMemoryFactor: chunk.maxMemoryFactor,
+        threshold: chunk.threshold ?? 0,
         similarity: Number(similarity.toFixed(4)),
       });
     }

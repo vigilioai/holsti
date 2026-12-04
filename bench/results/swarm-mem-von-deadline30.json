@@ -1,0 +1,43 @@
+{
+ "idle_rss_mb": 80.4,
+ "idle_heap_mb": 11.4,
+ "node": "v22.23.4",
+ "rows": [
+  {
+   "agents": 1,
+   "wall_ms": 3499,
+   "incidents_per_s": 0.3,
+   "acted": 1,
+   "rss_before_mb": 80.4,
+   "rss_peak_mb": 80.8,
+   "heap_before_mb": 11.4,
+   "heap_peak_mb": 12.8,
+   "heap_kb_per_agent": 1402.4,
+   "rss_kb_per_agent": 408
+  },
+  {
+   "agents": 16,
+   "wall_ms": 27064,
+   "incidents_per_s": 0.6,
+   "acted": 16,
+   "rss_before_mb": 80.9,
+   "rss_peak_mb": 85.2,
+   "heap_before_mb": 11.7,
+   "heap_peak_mb": 16,
+   "heap_kb_per_agent": 279.8,
+   "rss_kb_per_agent": 272
+  },
+  {
+   "agents": 100,
+   "wall_ms": 33417,
+   "incidents_per_s": 3,
+   "acted": 10,
+   "rss_before_mb": 81.7,
+   "rss_peak_mb": 107.8,
+   "heap_before_mb": 12.3,
+   "heap_peak_mb": 30.3,
+   "heap_kb_per_agent": 185,
+   "rss_kb_per_agent": 267
+  }
+ ]
+}

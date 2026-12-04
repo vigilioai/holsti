@@ -4,6 +4,7 @@ title: Crash loop from a configuration error
 symptoms: [CrashLoopBackOff, Error, CreateContainerConfigError]
 match: Configuration error: a setting is missing, empty or invalid
 action: rollout_undo
+threshold: 0.30
 ---
 ## Recognise
 The container starts, prints a fatal line that names a setting, and exits with a small non-zero code. Typical lines: FATAL config: FEED_URL is empty, invalid value for --max-order-size, required key missing. The restart count climbs and the pod state is CrashLoopBackOff. The crashes begin right after a rollout.

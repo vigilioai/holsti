@@ -3,6 +3,7 @@
 // allow. There is deliberately no delete here: an operation that does not
 // exist cannot be talked into running.
 import { config } from "../config.js";
+import { fnv1a64 } from "../intake/sift.js";
 import type { Evidence } from "../types.js";
 import { kube, KubeError } from "./api.js";
 
@@ -25,7 +26,14 @@ export interface Unhealthy {
   workload: string;
   pod: string;
   reason: string;
+  /** Seconds since the container started; healthy pods only. */
+  ageSec?: number;
+  /** The log line this workload declares steady, for its sentinel. */
+  steady?: string;
 }
+
+/** Pod annotation naming a log line that should arrive at a steady rate. */
+export const STEADY = "oncall.holsti/steady";
 
 /**
  * Primary symptom of a pod, or "" when the cluster considers it healthy.
@@ -91,12 +99,19 @@ export async function listHealthy(namespace: string): Promise<Unhealthy[]> {
         p.status?.phase === "Running" &&
         symptom(p) === "",
     )
-    .map((p: any) => ({
-      namespace,
-      workload: workloadOf(p),
-      pod: p.metadata.name,
-      reason: "LogAnomaly",
-    }));
+    .map((p: any) => {
+      const started =
+        p.status?.containerStatuses?.[0]?.state?.running?.startedAt;
+      const steady = p.metadata?.annotations?.[STEADY];
+      return {
+        namespace,
+        workload: workloadOf(p),
+        pod: p.metadata.name,
+        reason: "LogAnomaly",
+        ageSec: Math.round(age(started)),
+        ...(steady ? { steady: String(steady) } : {}),
+      };
+    });
 }
 
 export async function podLogs(
@@ -104,8 +119,11 @@ export async function podLogs(
   pod: string,
   tail = 200,
   previous = false,
+  sinceSec = 0,
 ): Promise<string> {
-  const q = `tailLines=${tail}${previous ? "&previous=true" : ""}`;
+  const q =
+    `tailLines=${tail}${previous ? "&previous=true" : ""}` +
+    (sinceSec > 0 ? `&sinceSeconds=${sinceSec}` : "");
   try {
     return await kube<string>("GET", `${pods(namespace)}/${pod}/log?${q}`);
   } catch (e) {
@@ -324,6 +342,11 @@ export async function setMemoryLimit(
   return `set ${deployment} memory limit to ${memoryMi}Mi`;
 }
 
+export const LAST_ACTION = "oncall.holsti/last-action";
+// The key used before 1.0.1. Each write removes it, so a deployment never
+// carries two last-action notes that disagree.
+const OLD_LAST_ACTION = "oncall.rr/last-action";
+
 /** Leave an audit trail on the object that was changed. */
 export async function annotate(
   namespace: string,
@@ -332,7 +355,10 @@ export async function annotate(
 ): Promise<void> {
   const patch = {
     metadata: {
-      annotations: { "oncall.rr/last-action": JSON.stringify(note) },
+      annotations: {
+        [LAST_ACTION]: JSON.stringify(note),
+        [OLD_LAST_ACTION]: null,
+      },
     },
   };
   await kube(
@@ -342,6 +368,15 @@ export async function annotate(
     STRATEGIC,
   );
 }
+
+/** The Lease name for a key: object names allow [a-z0-9-] only. */
+export const leaseName = (key: string): string =>
+  "holsti-" + key.replace(/[^a-z0-9]+/g, "-");
+
+const LEASES = (): string =>
+  `/apis/coordination.k8s.io/v1/namespaces/${config.leaseNamespace}/leases`;
+const microTime = (): string =>
+  new Date().toISOString().replace(/\.\d+Z$/, ".000000Z");
 
 /**
  * One agent per workload. A Lease is the Kubernetes primitive for this:
@@ -353,11 +388,9 @@ export async function acquireLease(
   holder: string,
   ttlSec: number,
 ): Promise<{ acquired: boolean; holder: string }> {
-  const name = "rr-" + key.replace(/[^a-z0-9]+/g, "-");
-  const base =
-    "/apis/coordination.k8s.io/v1/namespaces/" +
-    `${config.leaseNamespace}/leases`;
-  const now = new Date().toISOString().replace(/\.\d+Z$/, ".000000Z");
+  const name = leaseName(key);
+  const base = LEASES();
+  const now = microTime();
   const spec = {
     holderIdentity: holder,
     leaseDurationSeconds: ttlSec,
@@ -389,4 +422,101 @@ export async function acquireLease(
       return { acquired: false, holder: "raced" };
     throw e;
   }
+}
+
+export interface Board {
+  /** Workloads that reported this evidence within the window, sorted. */
+  workloads: string[];
+  /** Those of them on which an automatic action was already taken. */
+  acted: string[];
+  /** Who paged a person for this evidence, if anyone has. */
+  pagedBy: string;
+  /** Whether this call made the caller the one who pages. */
+  claimed: boolean;
+}
+
+const EVIDENCE = "oncall.holsti/evidence";
+const EVIDENCE_KEY = "oncall.holsti/evidence-key";
+const PAGED_BY = "oncall.holsti/paged-by";
+
+/**
+ * The common-cause board. Every agent posts the evidence key of its
+ * incident here before it acts, so agents in other processes see it too: a
+ * flock passes on what it saw, not only that something is wrong. One Lease
+ * per key holds which workloads reported it and when. Updates are
+ * compare-and-swap on resourceVersion, so two writers never lose each
+ * other's entries; `claim` makes at most one caller the one who pages.
+ */
+export async function postEvidence(
+  key: string,
+  workload: string,
+  holder: string,
+  opts: { acted?: boolean; claim?: boolean; windowSec?: number } = {},
+): Promise<Board> {
+  const windowSec = opts.windowSec ?? config.breakerWindowSec;
+  // The key is long and free text; its hash makes a valid object name.
+  const name = leaseName(`evidence-${fnv1a64(key)}`);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let lease: any = null;
+    try {
+      lease = await kube("GET", `${LEASES()}/${name}`);
+    } catch (e) {
+      if (!(e instanceof KubeError) || e.status !== 404) throw e;
+    }
+    const notes = lease?.metadata?.annotations ?? {};
+    const seen: Record<string, { at: number; acted: boolean }> = JSON.parse(
+      notes[EVIDENCE] ?? "{}",
+    );
+    const now = Date.now() / 1000;
+    for (const [w, v] of Object.entries(seen))
+      if (now - v.at > windowSec) delete seen[w];
+    // Every earlier report has expired: this is a new episode, and the
+    // person paged for the last one has not been paged for this one.
+    const fresh = Object.keys(seen).length === 0;
+    seen[workload] = {
+      at: Math.round(now),
+      acted: Boolean(opts.acted || seen[workload]?.acted),
+    };
+    let pagedBy: string = fresh ? "" : (notes[PAGED_BY] ?? "");
+    const claimed = Boolean(opts.claim && !pagedBy);
+    if (claimed) pagedBy = holder;
+    const metadata = {
+      name,
+      annotations: {
+        [EVIDENCE_KEY]: key.slice(0, 1000),
+        [EVIDENCE]: JSON.stringify(seen),
+        [PAGED_BY]: pagedBy,
+      },
+      ...(lease ? { resourceVersion: lease.metadata.resourceVersion } : {}),
+    };
+    const spec = {
+      holderIdentity: holder,
+      leaseDurationSeconds: windowSec,
+      renewTime: microTime(),
+    };
+    try {
+      await kube(
+        lease ? "PUT" : "POST",
+        lease ? `${LEASES()}/${name}` : LEASES(),
+        {
+          apiVersion: "coordination.k8s.io/v1",
+          kind: "Lease",
+          metadata,
+          spec,
+        },
+      );
+    } catch (e) {
+      // Someone else wrote first: read their entries and try again.
+      if (e instanceof KubeError && e.status === 409) continue;
+      throw e;
+    }
+    const workloads = Object.keys(seen).sort();
+    return {
+      workloads,
+      acted: workloads.filter((w) => seen[w]!.acted),
+      pagedBy,
+      claimed,
+    };
+  }
+  throw new Error(`evidence board ${name}: too many concurrent writers`);
 }

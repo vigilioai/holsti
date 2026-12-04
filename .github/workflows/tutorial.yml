@@ -43,6 +43,17 @@ jobs:
             echo "::error file=docs/holsti-tutorial.html::stale: run python3 docs/build_tutorial.py and commit the page"
             exit 1
           fi
+      - name: The About text on GitHub is the one in docs/about.txt
+        # A warning, not a failure: editing the About box on GitHub must not
+        # break the build. The about workflow copies the text once a day.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          live="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.description // ""')"
+          copy="$(cat docs/about.txt 2>/dev/null || true)"
+          if [ "$live" != "$copy" ]; then
+            echo "::warning file=docs/about.txt::the About text on GitHub differs from docs/about.txt; run the about workflow, or python3 docs/build_tutorial.py --sync-about and commit"
+          fi
 
   release:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'

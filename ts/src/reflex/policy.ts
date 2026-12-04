@@ -36,9 +36,11 @@ export function decide(
     );
   }
   const rb = rag.runbook;
-  if (!rb || rag.probability < config.classThreshold) {
+  // A runbook calibrated by shadow replay carries its own floor; the others
+  // use the global one.
+  const floor = rb?.threshold || config.classThreshold;
+  if (!rb || rag.probability < floor) {
     const got = rag.probability.toFixed(2);
-    const floor = config.classThreshold;
     const why = rb
       ? `best runbook ${rb.id} at p=${got} is under ${floor}`
       : "no runbook matches";

@@ -16,6 +16,7 @@ export interface Chunk {
   match: string;
   action: string;
   maxMemoryFactor: number;
+  threshold?: number;
 }
 export interface Hit {
   chunk: Chunk;

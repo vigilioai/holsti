@@ -1,0 +1,77 @@
+{
+ "what": "scripts/gpu/run.sh von, unchanged, from a fresh copy of the 1.0.1 package",
+ "host": "the test machine itself, as GPU_HOST=root@localhost through OpenSSH on 127.0.0.1",
+ "override": [
+  "no GPU reservation for the decision model or the bench container",
+  "the decision model on the CPU: DEVICE=cpu, TORCH_INDEX=https://download.pytorch.org/whl/cpu",
+  "each Dockerfile with lines added after every FROM so that its downloads trust the test machine's proxy"
+ ],
+ "lines_inserted": {
+  "decision": 7,
+  "bench": 21
+ },
+ "exit": 0,
+ "wall_s": 302,
+ "ssh_connections": 40,
+ "files_written": [
+  "gpu-decisions.json",
+  "gpu-env.json",
+  "gpu-swarm.json"
+ ],
+ "parts_left": [],
+ "containers_left": 0,
+ "images_mb": {
+  "decision_cpu": 7883,
+  "bench": 1000
+ },
+ "images_mb_note": "docker image inspect .Size on the containerd image store, after the jobs ran",
+ "build_context_mb": {
+  "bench": 0.893,
+  "decision": 0.001,
+  "bench_without_ignore_file_ts_and_rust": 1784.6,
+  "whole_working_tree": 1943.4
+ },
+ "decisions": {
+  "cases": 37,
+  "same_pick": 37,
+  "same_pick_p_within_0_01": 37,
+  "latency_ms": {
+   "grade_p50": 360,
+   "grade_p90": 421,
+   "guard_p50": 1234,
+   "guard_p90": 1525,
+   "embed_p50": 4
+  }
+ },
+ "swarm": [
+  {
+   "agents": 1,
+   "acted": 1,
+   "wall_ms": 3561
+  },
+  {
+   "agents": 16,
+   "acted": 16,
+   "wall_ms": 25748
+  },
+  {
+   "agents": 100,
+   "acted": 30,
+   "wall_ms": 127198
+  }
+ ],
+ "env": {
+  "gpu": null,
+  "driver": null,
+  "gpu_memory": null,
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cpus": 2,
+  "memory_gib": 7.8,
+  "node": "v22.23.5",
+  "holsti": "1.0.1",
+  "commit": null,
+  "docker": "29.9.2",
+  "vllm_image": null,
+  "torch_index": "https://download.pytorch.org/whl/cpu"
+ }
+}

@@ -1,0 +1,7 @@
+{
+ "minutes": 10,
+ "window_sec": 10,
+ "feed_restarts": 3,
+ "false_alarms": 0,
+ "alarms": []
+}

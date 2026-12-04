@@ -1,0 +1,18 @@
+# Only what bench.Dockerfile copies; everything else stays on the machine
+# that starts the build, which keeps the upload over SSH small.
+*
+!ts/package.json
+!ts/package-lock.json
+!ts/tsconfig.json
+!ts/esbuild.mjs
+!ts/src
+!ts/test
+!ts/skills
+!ts/index.json
+!rust/Cargo.toml
+!rust/Cargo.lock
+!rust/crates
+!runbooks
+!fixtures
+!scripts/63-bench-vllm-prefix.sh
+!bench/gpu

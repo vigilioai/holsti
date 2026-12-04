@@ -1,0 +1,49 @@
+# The one-sentence description under the tutorial's title is the About text
+# of this repository on GitHub, edited in the box on the repository's front
+# page. Editing it starts no workflow, so this one looks once a day, and on
+# demand from the Actions tab: it copies the text into docs/about.txt,
+# rebuilds the page and commits both to the default branch if anything
+# changed. The commit is made with GITHUB_TOKEN, which starts no further
+# workflow; the page it commits is already rebuilt.
+#
+# The published release pages keep the text they were built with, since a
+# label names exactly one page; the next release carries the new text. A
+# protected default branch that requires pull requests refuses this push.
+name: about
+
+on:
+  schedule:
+    # 03:17 UTC, 11:17 in Taipei
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: about
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Copy the About text and rebuild the page
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 docs/build_tutorial.py --sync-about
+      - name: Commit if the text changed
+        run: |
+          if git diff --quiet -- docs/about.txt; then
+            echo "About text unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/about.txt docs/holsti-tutorial.html
+          git commit -m "Copy the About text from GitHub into the tutorial"
+          git push

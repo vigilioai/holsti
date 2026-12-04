@@ -14,7 +14,7 @@ spec:
       serviceAccountName: kube-ops
       containers:
       - name: mcp
-        image: rr-agents:1.0
+        image: holsti-agents:1.0
         imagePullPolicy: IfNotPresent
         command: ["node", "bundle/mcp-server.mjs"]
         env:
@@ -46,7 +46,7 @@ spec:
       automountServiceAccountToken: false
       containers:
       - name: rag
-        image: rr-agents:1.0
+        image: holsti-agents:1.0
         imagePullPolicy: IfNotPresent
         command: ["node", "bundle/rag-server.mjs"]
         env:
@@ -75,7 +75,7 @@ spec:
       automountServiceAccountToken: false
       containers:
       - name: reason
-        image: rr-agents:1.0
+        image: holsti-agents:1.0
         imagePullPolicy: IfNotPresent
         command: ["node", "bundle/reason-server.mjs"]
         env:
@@ -110,7 +110,7 @@ spec:
       automountServiceAccountToken: false
       containers:
       - name: swarm
-        image: rr-agents:1.0
+        image: holsti-agents:1.0
         imagePullPolicy: IfNotPresent
         command: ["node", "bundle/swarm.mjs", "--watch"]
         env:
@@ -123,3 +123,30 @@ spec:
         - {name: SYSTEMONE_URL, value: "http://decision.oncall.svc:8100"}
         - {name: A2A_TOKEN, valueFrom: {secretKeyRef: {name: a2a-token, key: token}}}
         resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}
+---
+# The dead man's switch. It prints one JSON line, escalatedTo "human", when
+# no dispatcher has finished a sweep for HEARTBEAT_STALE_SEC seconds, and
+# one line when sweeps resume; route its log to the pager like any other
+# alert. It reads the Lease from the API server itself, not through the MCP
+# server, so it depends on nothing the dispatchers depend on except the API
+# server. On a one-node cluster it still shares the node's fate.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: heartbeat-watch, namespace: oncall, labels: {app: heartbeat-watch}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: heartbeat-watch}}
+  template:
+    metadata: {labels: {app: heartbeat-watch}}
+    spec:
+      serviceAccountName: heartbeat-watch
+      containers:
+      - name: watch
+        image: holsti-agents:1.0
+        imagePullPolicy: IfNotPresent
+        command: ["node", "bundle/heartbeat-watch.mjs"]
+        env:
+        - {name: KUBE_API, value: "https://kubernetes.default.svc"}
+        - {name: KUBE_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token}
+        - {name: NODE_EXTRA_CA_CERTS, value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt}
+        resources: {requests: {cpu: 5m, memory: 32Mi}, limits: {memory: 128Mi}}

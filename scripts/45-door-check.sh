@@ -28,6 +28,20 @@ RBAC = [("get", "pods", "trading"), ("get", "pods/log", "trading"),
         ("patch", "deployments", "oncall"), ("get", "secrets", "oncall"),
         ("create", "leases", "oncall"), ("delete", "namespaces", "trading")]
 
+# The dead man's switch has its own identity, meant to read one Lease.
+WATCHER = "system:serviceaccount:oncall:heartbeat-watch"
+WATCH = [("get", "leases/holsti-heartbeat-dispatcher", "oncall"),
+         ("update", "leases/holsti-heartbeat-dispatcher", "oncall"),
+         ("get", "leases/holsti-trading-feed-handler", "oncall"),
+         ("list", "leases", "oncall"), ("get", "pods", "trading"),
+         ("get", "secrets", "oncall")]
+
+def can_as(who, verb, resource, ns):
+    p = subprocess.run(["kubectl", "auth", "can-i", verb, resource,
+                        "-n", ns, "--as", who],
+                       capture_output=True, text=True)
+    return p.stdout.strip() or p.stderr.strip()
+
 def post(url, body, token=None):
     headers = {"content-type": "application/json",
                "accept": "application/json, text/event-stream"}
@@ -81,6 +95,10 @@ out = {
     "identity": SA,
     "rbac": [{"verb": v, "resource": r, "namespace": n, "allowed": can(v, r, n)}
              for v, r, n in RBAC],
+    "watcher_identity": WATCHER,
+    "watcher_rbac": [{"verb": v, "resource": r, "namespace": n,
+                      "allowed": can_as(WATCHER, v, r, n)}
+                     for v, r, n in WATCH],
     "mcp": {
         "token_configured": bool(write_token),
         "tools_without_token": tools(None),

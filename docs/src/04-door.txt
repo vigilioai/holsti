@@ -46,6 +46,19 @@ emit(table(["Verb", "Resource", "Namespace", "Allowed"], rows,
 
 The same identity is used during local development. <code>scripts/40-dev-up.sh</code> starts <code>kubectl proxy --as=system:serviceaccount:oncall:kube-ops</code>, so the agents on a laptop reach the cluster with exactly the permissions their pods will have. Developing with an administrator's kubeconfig and discovering the missing permission in production is a common and avoidable way to lose an afternoon.
 
+A second identity exists, and it can do almost nothing. The dead man's switch of ((s-fail-closed)) reads one Lease to learn whether the dispatchers are alive, and its Role names that one object and grants one verb on it:
+
+@code deploy/k8s/00-oncall-rbac.yaml :: # The dead man's switch has an identity :: verbs: \[get\]
+
+@py
+rows = [(r.verb, r.resource, r.namespace, "<b>yes</b>" if r.allowed == "yes" else "no")
+        for r in R.door.watcher_rbac]
+emit(table(["Verb", "Resource", "Namespace", "Allowed"], rows,
+           caption="Answers from the API server for " + R.door.watcher_identity + "."))
+@end
+
+<code>resourceNames</code> is what makes the difference: without it the same Role would let the watcher read every Lease in the namespace, including the evidence board. The watcher shares no credential with the agents it watches, so a leaked agent token does not silence it, and a leaked watcher token reveals one timestamp.
+
 ### s-guards | The checks inside the server
 
 RBAC cannot express "at most three times in ten minutes" or "not above 256 Mi". Those limits live in the server, in one function that every write tool calls first.
@@ -73,7 +86,7 @@ RBAC cannot express "at most three times in ten minutes" or "not above 256 Mi". 
 <dt><code>const dryRun = a.dry_run || config.shadow;</code></dt>
 <dd>Two ways to ask for a rehearsal. A caller can set <code>dry_run</code> for one call, or the operator can start the server with <code>SHADOW=1</code>, which forces it for every call. In both cases the request goes to the API server with <code>?dryRun=All</code>: a [[dry-run|server-side dry run]] is validated, admitted and authorised like a real request and then not stored. Shadow mode is how this system should spend its first weeks on a real cluster: it decides everything, records everything and changes nothing.</dd>
 <dt><code>await ops.annotate(a.namespace, a.deployment, { action, fingerprint, at })</code></dt>
-<dd>After a real write, the Deployment gets an annotation <code>oncall.rr/last-action</code> with the action, the incident fingerprint and the time. The audit trail lives on the object that was changed, where <code>kubectl describe</code> shows it to whoever wonders why the revision moved.</dd>
+<dd>After a real write, the Deployment gets an annotation <code>oncall.holsti/last-action</code> with the action, the incident fingerprint and the time; the same patch removes the key that versions before 1.0.1 wrote, <code>oncall.rr/last-action</code>, so the two can never disagree. The audit trail lives on the object that was changed, where <code>kubectl describe</code> shows it to whoever wonders why the revision moved.</dd>
 <dt><code>if (a.memory_mi &gt; config.maxMemoryMi) throw ...</code></dt>
 <dd>The memory ceiling, inside the one tool it applies to. The tool's description, which a language model reads, states the same number, but the description is a courtesy and this line is the limit.</dd>
 </dl>

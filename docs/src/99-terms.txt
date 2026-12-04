@@ -179,3 +179,63 @@ A static binary runs on any Linux of the same architecture and starts without a 
 A JavaScript and TypeScript bundler written in Go by Evan Wallace and first released in 2020. It is fast enough that bundling stops being a noticeable build step.
 
 It strips TypeScript types without checking them, so a project still needs the TypeScript compiler for type errors. Packages with native addons cannot be bundled and have to stay external.
+
+@term golden-signals | The four golden signals
+The chapter on monitoring distributed systems in Google's Site Reliability Engineering book (2016) names four signals to watch on any user-facing system when only four can be watched: latency, traffic, errors and saturation. Traffic is the demand on the system, in a unit that fits it: requests per second for a web service, ticks per second for a market data feed.
+
+Most alerting is built on errors, because an error announces itself. A fall in traffic prints nothing and can only be seen against what is usual, and what is usual changes with the hour and the day. A baseline that ignores the clock mistakes a quiet hour for an outage, and a baseline that keeps learning while traffic falls learns that the fall is normal. The sentinels of this project guard against the second mistake and not the first.
+
+@term evidence-key | Common cause and alert grouping
+Reliability engineering calls it a common cause failure: in the US Nuclear Regulatory Commission's guidelines on the subject (NUREG/CR-5485, 1998), the failure of more than one component due to the same shared cause. Redundancy assumes that components fail independently, and a common cause is exactly the failure that redundancy does not cover.
+
+Operations tooling meets the same problem as an alert storm. Prometheus Alertmanager groups alerts that share chosen labels into one notification, so that a network partition that breaks hundreds of instances pages once. Grouping by labels requires knowing in advance which label names the cause. The evidence key groups by what the incident says instead: it needs no labels, and it finds only the causes that leave the same words in every log.
+
+@term calibration | Calibration
+A classifier is calibrated when its stated probabilities match observed frequencies: of all the answers it gives with probability 0.8, about eight in ten are right. A reliability table or diagram sets one against the other, and the expected calibration error averages the gap over bands of stated probability. Guo and colleagues showed at ICML 2017 that modern neural networks, unlike those of a decade earlier, are poorly calibrated, and that a single fitted parameter, temperature scaling, repairs much of it.
+
+Calibration belongs to a model and a distribution together. Von's model card says its built-in calibration was fitted on its own benchmark and does not carry to other data, and on the replay of this project the model erred in the opposite direction to the networks Guo studied: it was underconfident. A threshold chosen by outcomes on held-out cases does not need the probabilities to be right, only to put the cases in the right order.
+
+@term dead-mans-switch | Dead man's switch
+Machines that must not run unattended have a control the operator has to keep holding, and the machine stops when it is let go: the operator's absence is detected as the absence of a signal. Monitoring borrowed the idea for the one failure an alerting system cannot report about itself, its own death. The Prometheus Operator's runbooks describe an alert called Watchdog that fires all the time on purpose and is routed to an outside service, which pages when the alert stops arriving.
+
+The design has one rule that is easy to break: the switch must not share the fate of what it watches. A watcher on the same machine, behind the same network path or holding the same credential goes silent at the same moment as the thing it is meant to notice.
+
+@term docker-context | Docker context
+The docker command line has always been a client: it sends every command over an API to a daemon, by default through a local socket. Docker 18.09 (2018) let that API travel over SSH, with the daemon named as ssh://user@host, and Docker 19.03 (2019) added contexts, named endpoints that one setting switches between, so that the same build, run and compose commands act on another machine. Nothing new runs on that machine: SSH starts the docker binary there in a mode that forwards the API to its socket.
+
+The pitfalls follow from that design. Every build uploads its build context over the connection, so a context that includes node_modules or a Rust target directory turns a one-minute build into a long upload; an ignore file beside the Dockerfile keeps it to what the build reads. A path in a volume refers to the remote machine, not the local one. And whoever can reach a Docker daemon can become root on its machine, so the SSH key that reaches it deserves the care of a root password.
+
+@term slurm | Slurm
+Slurm began at Lawrence Livermore National Laboratory in 2002 as the Simple Linux Utility for Resource Management, and since 2010 SchedMD, founded by two of its developers, maintains it; it schedules work on many of the largest computers in the world. Its parts are few: slurmctld, the controller, which holds the queue and decides what runs where; slurmd on every compute node, which starts and watches the work; slurmdbd, an optional accounting database; and slurmrestd, an HTTP front for all of it. A user asks for resources with a job (sbatch for a script, srun for one command), the controller grants an allocation, and the job runs inside it as the user who asked. The rehearsal ran release 26.05.5, the one in the pinned nixpkgs.
+
+The pitfalls are in the defaults. A node is named by its host name, so a configuration copied to another machine refuses to start; the GPU host avoids that with a dynamic node, which registers itself with the CPUs and memory it detects. Memory is a resource like CPUs: with CR_Core_Memory and no default per CPU, the rehearsal's first test job, which asked for one CPU, was granted all 8,022 MB of the node, and a second job would have waited. Every node and the controller must agree on users, groups and the time, because MUNGE credentials carry all three.
+
+@term munge | MUNGE
+MUNGE (MUNGE Uid 'N' Gid Emporium) was written at Lawrence Livermore around 2003 for one job: a process on one host proves to a process on another which user and group it runs as. munged signs a small credential with a key every host of the cluster shares, the receiver checks it, and the credential expires after a few minutes. Slurm uses it for every message between its daemons and its commands.
+
+Whoever holds the key can sign as any user, root included, so the key is the cluster's master secret: owned by the munge user, readable by nobody else, and never in a place every user can read, which rules out the Nix store. On the GPU host a one-shot unit makes it on the first boot of the generation, and it never leaves the machine. munged refuses to start when the key's permissions are looser than that, and credentials fail as expired when two clocks drift apart.
+
+@term gres | GRES
+Generic resources are Slurm's word for anything a node has besides CPUs and memory: GPUs above all, and parts of GPUs. A node declares them (Gres=gpu:1), gres.conf maps each to its device file (/dev/nvidia0), and a job asks for them (--gres=gpu:1 or --gpus=1). Slurm then sets CUDA_VISIBLE_DEVICES for the job, and with ConstrainDevices=yes it puts the job in a cgroup that can open only the devices it was given.
+
+Without that cgroup, a job that did not ask for the GPU can still open it; only the environment variable hides it. gres.conf can find the GPUs by itself (AutoDetect=nvml) only when Slurm was built with NVIDIA's management library, and the nixpkgs build has it only when nixpkgs is configured for CUDA, which it is not by default, so the GPU host names the device file.
+
+@term slurmrestd | slurmrestd
+slurmrestd, added in Slurm 20.02 (2020), answers HTTP with JSON described by an OpenAPI document, so a program can submit and watch jobs without parsing command output. Its data formats are versioned (v0.0.45 on 26.05.5) and each release supports only the newest few, so a client should read the versions it offers, as scripts/gpu/rest.py does, rather than name one. It authenticates either a local user, through a Unix socket and the kernel's word on who connected (rest_auth/local), or a token from scontrol token (rest_auth/jwt), which needs a second key on the host.
+
+It refuses to run as root or as the Slurm user, and it reports some errors inside a 200 answer, in an errors list, so a client that checks only the status code misses them.
+
+@term nix | Nix
+Nix comes from Eelco Dolstra's doctoral thesis at Utrecht, "The Purely Functional Software Deployment Model" (2006). A package is built from a description that names every input, and its result is stored under a path that contains a hash of all of them, so two different builds can never collide and one description always yields the same path. A program's closure is its path and every path it refers to, which is what one machine copies to another. Builds run without network, except fixed-output derivations, which may download because the hash of what they must produce is written down in advance. A profile points at one generation of a set of paths; switching it is one atomic change, and switching back is another. Flakes, introduced in 2021 and still marked experimental by the reference implementation, pin all of a project's inputs in flake.lock.
+
+The pitfalls appear on an ordinary distribution. A prebuilt binary expects the distribution's libraries; one built by Nix carries its own. In the bench closure, onnxruntime's prebuilt library had to be patched to find Nix's C++ runtime, and sharp's prebuilt libvips crashed Node the moment it loaded beside it, so the closure keeps sharp's WebAssembly build instead. A flake that is a plain directory is copied whole into the store on every evaluation, node_modules and all, unless it is kept clean.
+
+@term system-manager | system-manager
+system-manager, from Numtide, applies the module system of NixOS to a distribution that is not NixOS: systemd units, files under /etc, and since its March 2026 release users and groups, all declared, built into one store path, and activated by comparing the new set with the last one. Version 1.0 was released in January 2026.
+
+It does not yet roll back by itself. Every activation is kept as a generation, so going back is activating the previous one, which is what holsti-switch does when holsti-health fails. It manages only what it declares: the kernel, the driver and every package apt installed stay as they are.
+
+@term uv | uv
+uv, from Astral (2024), installs Python packages and records a whole resolution in uv.lock: every package, its exact version, and the hash of every file it may download. uv sync --frozen installs exactly that, without resolving again, and refuses a file whose hash differs.
+
+A lock pins versions, not the machine they need. PyTorch 2.14 from PyPI depends on CUDA 13 libraries, and CUDA 13 needs an NVIDIA driver of version 580 or newer, which is why scripts/gpu/slurm.sh check reads the driver's version before anything is installed.

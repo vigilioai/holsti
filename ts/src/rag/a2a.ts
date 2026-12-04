@@ -18,6 +18,7 @@ import {
   requireToken,
 } from "../a2a/auth.js";
 import { findRunbook, searchDocs } from "./graph.js";
+import { VERSION } from "../version.js";
 
 class RunbookExecutor implements AgentExecutor {
   async execute(
@@ -69,7 +70,7 @@ export function serveRag(
       "returns its remediation and action. Can also search Kubernetes " +
       "documentation.",
     url: publicUrl,
-    version: "1.0.0",
+    version: VERSION,
     protocolVersion: "0.3.0",
     capabilities: { streaming: false },
     defaultInputModes: ["text"],

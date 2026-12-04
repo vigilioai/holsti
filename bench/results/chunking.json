@@ -5,47 +5,47 @@
   {
    "variant": "whole runbook as one chunk",
    "chunks": 8,
-   "mean_chars": 876,
-   "hit_at_1": 21,
+   "mean_chars": 896,
+   "hit_at_1": 22,
    "hit_at_3": 25,
    "of": 25,
-   "embed_ms": 407
+   "embed_ms": 543
   },
   {
    "variant": "fixed 200 characters",
-   "chunks": 63,
-   "mean_chars": 113,
+   "chunks": 64,
+   "mean_chars": 114,
    "hit_at_1": 21,
    "hit_at_3": 25,
    "of": 25,
-   "embed_ms": 312
+   "embed_ms": 385
   },
   {
    "variant": "fixed 600 characters",
-   "chunks": 17,
-   "mean_chars": 418,
-   "hit_at_1": 23,
+   "chunks": 18,
+   "mean_chars": 404,
+   "hit_at_1": 22,
    "hit_at_3": 25,
    "of": 25,
-   "embed_ms": 314
+   "embed_ms": 373
   },
   {
    "variant": "one chunk per section",
    "chunks": 40,
-   "mean_chars": 174,
-   "hit_at_1": 24,
+   "mean_chars": 178,
+   "hit_at_1": 25,
    "hit_at_3": 25,
    "of": 25,
-   "embed_ms": 347
+   "embed_ms": 455
   },
   {
    "variant": "per section + title and match line",
    "chunks": 40,
-   "mean_chars": 282,
+   "mean_chars": 286,
    "hit_at_1": 22,
    "hit_at_3": 25,
    "of": 25,
-   "embed_ms": 356
+   "embed_ms": 544
   }
  ]
 }

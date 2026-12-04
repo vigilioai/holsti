@@ -1,0 +1,17 @@
+# The Python layer of the GPU jobs: vLLM and the decision model, with every
+# wheel locked by hash in uv.lock. These are ordinary manylinux wheels for an
+# ordinary Linux, which is why the GPU host stays Ubuntu: they find the
+# NVIDIA driver and the C++ runtime where every other program does.
+[project]
+name = "holsti-gpu-jobs"
+version = "1.0.1"
+requires-python = "==3.12.*"
+dependencies = [
+  "vllm==0.33.0",
+  "von-sdk==1.3.7",
+]
+
+[tool.uv]
+# Resolve for the GPU host only.
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+package = false

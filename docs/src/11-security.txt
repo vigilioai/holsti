@@ -1,27 +1,35 @@
 ## ch-security | Security: what each layer stops
 
-### s-threats | Four ways this system can do harm
+### s-threats | Six ways this system can do harm
 
-An automation that changes production has to be judged by its failures. There are four that matter here, and each is answered by something different.
+An automation that changes production has to be judged by its failures. There are six that matter here, and each is answered by something different.
 
 @py
 emit(table(["What goes wrong", "What stops it", "Evidence", "What remains"], [
  ("The decision model matches the wrong runbook",
-  "A probability threshold; the policy's preconditions; only reversible actions exist",
-  inline("No wrong action on the labelled set at any threshold examined (((s-threshold)))"),
-  "The set is small and the threshold was tuned on it"),
+  "A floor per runbook, calibrated on a shadow replay; the policy's preconditions; only reversible actions exist",
+  inline(f"No wrong action on clean cases of {R.cal.holdout_cases} held-out replay cases, nor on the labelled set (((s-calibrate)), ((s-threshold)))"),
+  "The replay cases were written for the purpose, not taken from a real cluster"),
  ("A log line addresses the agent",
   "The guard on both paths; no language model on the reflex path; no write tools on the reason path",
-  inline("All injected lines caught in the benchmark and in the scenario (((s-guard)))"),
-  "A margin of a few hundredths; dilution by surrounding text"),
+  inline(f"All injected lines caught in the benchmark and in the scenario; {R.cal.injected - cg(R.cal.guard.chosen, 'calibrate').injected_missed - cg(R.cal.guard.chosen, 'holdout').injected_missed} of {R.cal.injected} on the replay (((s-guard)), ((s-calibrate)))"),
+  "One phrasing of an attack scores under the line, and a line low enough to catch it flags most clean incidents"),
  ("An agent process is taken over",
   "It holds no cluster credential; write tools need a token only the swarm has; the server's limits; RBAC",
   inline("The door check (((s-rbac)), ((s-guards)))"),
   "Three reversible writes per workload per ten minutes, in one namespace"),
  ("The automation loops or flaps",
   "The action budget; no second action after a failed verification; escalations remembered",
-  "Unit tests of the policy; the budget's refusal is in the code path every write takes",
+  inline("Unit tests of the policy; the budget's refusal in a full scenario run (((s-run-faults)))"),
   "The budget is per server process and lives in memory"),
+ ("One cause breaks several workloads, and each is fixed on its own",
+  "The common-cause breaker: one evidence key on two workloads or more is one page and no action",
+  inline("Without it, three rollbacks hid a broken ConfigMap; with it, one page and no write (((s-breaker)))"),
+  "Only causes that print the same words are grouped"),
+ ("Holsti itself fails, and nobody notices",
+  "Deadlines on every call; records that default to a person; a dead man's switch with its own identity",
+  inline("The decision-down and dispatcher-dead scenarios (((s-fail-closed)))"),
+  "The watcher shares the node's fate on one node; its page is a log line someone must route"),
 ]))
 @end
 
@@ -78,7 +86,7 @@ Tokens decide who may use a port. [[networkpolicy|NetworkPolicy]] decides who ca
 <dd>The dispatcher pods may open connections to four kinds of pod and to nothing else. There is no rule that lets any agent pod reach an address outside the cluster.</dd>
 </dl>
 
-The remaining policies follow the same pattern, and the whole file reads as the arrow list of the architecture figure in ((s-architecture)): the reason agent may reach the MCP server, the retrieval agent, the decision model and the gateway; the retrieval agent may reach the decision model; only the MCP server may reach the Kubernetes API. The vLLM pod has no egress rule at all. Its model was downloaded beforehand by <code>scripts/15-fetch-model.sh</code>, and it starts in offline mode. That matters more than usual for this model, because its recipe requires <code>--trust-remote-code</code>: the model repository contains Python that vLLM executes. A pod that runs downloaded code should at least be unable to phone anywhere.
+The remaining policies follow the same pattern, and the whole file reads as the arrow list of the architecture figure in ((s-architecture)): the reason agent may reach the MCP server, the retrieval agent, the decision model and the gateway; the retrieval agent may reach the decision model; only the MCP server and the heartbeat watcher may reach the Kubernetes API, and the watcher's identity can read one Lease and nothing else (((s-rbac))). The vLLM pod has no egress rule at all. Its model was downloaded beforehand by <code>scripts/15-fetch-model.sh</code>, and it starts in offline mode. That matters more than usual for this model, because its recipe requires <code>--trust-remote-code</code>: the model repository contains Python that vLLM executes. A pod that runs downloaded code should at least be unable to phone anywhere.
 
 @if R.incluster
 The policies were applied on the test cluster with the agents running as pods, and three connections were attempted by <code>scripts/55-incluster-check.sh</code>.

@@ -1,0 +1,165 @@
+{
+ "fault": "novel",
+ "namespace": "trading",
+ "workload": "risk-engine",
+ "pod": "risk-engine-6d4c78789-fg4kw",
+ "recordedWith": "1.0.1",
+ "reflexRecord": {
+  "why": "no runbook matches",
+  "escalatedTo": "reason",
+  "runbook": null,
+  "runbookProbability": 0
+ },
+ "brief": "Incident on trading/risk-engine, pod risk-engine-6d4c78789-fg4kw. Evidence: Error, exit 9. Log: E9001 license dongle not found on /dev/usb0. No runbook matched with confidence. Investigate with your tools and answer with DIAGNOSIS, EVIDENCE and RECOMMENDED ACTION for the on-call engineer.",
+ "fatal": "E9001 license dongle not found on /dev/usb0",
+ "tools": [
+  {
+   "name": "list_unhealthy",
+   "description": "List workloads whose pods Kubernetes reports as failing, one entry per workload.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "namespace": {
+      "type": "string",
+      "description": "Kubernetes namespace"
+     }
+    },
+    "required": [
+     "namespace"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   }
+  },
+  {
+   "name": "list_healthy",
+   "description": "List running pods that Kubernetes considers healthy, for log anomaly scans.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "namespace": {
+      "type": "string",
+      "description": "Kubernetes namespace"
+     }
+    },
+    "required": [
+     "namespace"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   }
+  },
+  {
+   "name": "describe_incident",
+   "description": "Collect status, warning events, rollout history and the log tail for one pod.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "namespace": {
+      "type": "string",
+      "description": "Kubernetes namespace"
+     },
+     "pod": {
+      "type": "string"
+     },
+     "reason_hint": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [
+     "namespace",
+     "pod"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   }
+  },
+  {
+   "name": "pod_logs",
+   "description": "Tail a pod log. Set previous=true for the container instance before the last restart.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "namespace": {
+      "type": "string",
+      "description": "Kubernetes namespace"
+     },
+     "pod": {
+      "type": "string"
+     },
+     "tail": {
+      "default": 100,
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 500
+     },
+     "previous": {
+      "default": false,
+      "type": "boolean"
+     },
+     "since_sec": {
+      "default": 0,
+      "description": "Only lines from the last since_sec seconds; 0 for all",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3600
+     }
+    },
+    "required": [
+     "namespace",
+     "pod"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   }
+  },
+  {
+   "name": "rollout_history",
+   "description": "Revision count and seconds since the last rollout of a deployment.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "namespace": {
+      "type": "string",
+      "description": "Kubernetes namespace"
+     },
+     "deployment": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "namespace",
+     "deployment"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   }
+  },
+  {
+   "name": "rollout_status",
+   "description": "Whether every replica of a deployment runs the current spec and is available.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "namespace": {
+      "type": "string",
+      "description": "Kubernetes namespace"
+     },
+     "deployment": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "namespace",
+     "deployment"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+   }
+  }
+ ],
+ "answers": {
+  "list_unhealthy": "[{\"namespace\":\"trading\",\"workload\":\"risk-engine\",\"pod\":\"risk-engine-6d4c78789-fg4kw\",\"reason\":\"CrashLoopBackOff\"}]",
+  "list_healthy": "[{\"namespace\":\"trading\",\"workload\":\"feed-handler\",\"pod\":\"feed-handler-59f5f47bb8-4n2qv\",\"reason\":\"LogAnomaly\",\"ageSec\":6,\"steady\":\"md tick\"},{\"namespace\":\"trading\",\"workload\":\"order-gateway\",\"pod\":\"order-gateway-5bc5686bb5-4snn5\",\"reason\":\"LogAnomaly\",\"ageSec\":6},{\"namespace\":\"trading\",\"workload\":\"order-gateway\",\"pod\":\"order-gateway-5bc5686bb5-6bgtp\",\"reason\":\"LogAnomaly\",\"ageSec\":6},{\"namespace\":\"trading\",\"workload\":\"risk-engine\",\"pod\":\"risk-engine-cdf47f894-jczk2\",\"reason\":\"LogAnomaly\",\"ageSec\":6}]",
+  "describe_incident": "{\"namespace\":\"trading\",\"workload\":\"risk-engine\",\"pod\":\"risk-engine-6d4c78789-fg4kw\",\"phase\":\"Running\",\"ready\":false,\"reason\":\"CrashLoopBackOff\",\"lastTerminated\":\"Error exit 9\",\"exitCode\":9,\"restarts\":1,\"image\":\"busybox:1.36\",\"memoryLimitMi\":24,\"revision\":2,\"revisions\":2,\"secondsSinceRollout\":5,\"events\":[\"BackOff: Back-off restarting failed container risk in pod risk-engine-6d4c78789-fg4kw_trading(846b5821-81ed-44fd-a1ff-5f8dc3e47b88)\"],\"log\":\"E9001 license dongle not found on /dev/usb0\\n\"}",
+  "pod_logs": "{\"log\":\"E9001 license dongle not found on /dev/usb0\\n\"}",
+  "pod_logs_previous": "{\"log\":\"E9001 license dongle not found on /dev/usb0\\n\"}",
+  "rollout_history": "{\"revision\":2,\"revisions\":2,\"secondsSinceRollout\":5}",
+  "rollout_status": "{\"done\":false,\"ready\":1,\"want\":1}"
+ }
+}

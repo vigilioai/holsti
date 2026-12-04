@@ -17,4 +17,28 @@ Announcements behind dates in the background notes:
 <li><a href="https://developers.googleblog.com/en/introducing-agent-development-kit-for-typescript-build-ai-agents-with-the-power-of-a-code-first-approach/">Google Developers Blog</a>: Agent Development Kit for TypeScript.</li>
 </ul>
 
+Background for the additions of version 1.0.1:
+
+<ul>
+<li><a href="https://sre.google/sre-book/monitoring-distributed-systems/">Site Reliability Engineering, "Monitoring Distributed Systems"</a>: the four golden signals, among them traffic.</li>
+<li><a href="https://prometheus.io/docs/alerting/latest/alertmanager/">Prometheus documentation, Alertmanager</a>: grouping alerts of one outage into one notification.</li>
+<li><a href="https://nrcoe.inl.gov/publicdocs/CCF/NUREGCR-5485_Guidelines%20on%20Modeling%20Common-Cause%20Failures%20in%20PRA.pdf">NUREG/CR-5485, Guidelines on Modeling Common-Cause Failures in Probabilistic Risk Assessment</a> (Mosleh, Rasmuson and Marshall, 1998): the definition of a common cause event.</li>
+<li><a href="https://arxiv.org/abs/1706.04599">Guo, Pleiss, Sun and Weinberger, "On Calibration of Modern Neural Networks", ICML 2017</a>: poor calibration of modern networks and temperature scaling.</li>
+<li><a href="https://runbooks.prometheus-operator.dev/runbooks/general/watchdog">Prometheus Operator runbooks, Watchdog</a>: an always-firing alert routed to an external dead man's switch.</li>
+<li><a href="https://docs.docker.com/engine/manage-resources/contexts/">Docker documentation, Docker contexts</a>: one docker command line, several daemons, over SSH among others.</li>
+<li><a href="https://docs.docker.com/build/concepts/context/">Docker documentation, Build context</a>: the ignore file beside a Dockerfile, which takes precedence over the one at the root of the context.</li>
+<li><a href="https://docs.docker.com/engine/security/protect-access/">Docker documentation, Protect the Docker daemon socket</a>: SSH as the way to reach a remote daemon, and the three lines of <code>~/.ssh/config</code> that let docker commands share one connection.</li>
+<li><a href="https://docs.docker.com/reference/compose-file/merge/">Docker documentation, Merge Compose files</a>: how a second compose file, such as <code>GPU_COMPOSE_OVERRIDE</code>, changes the first, and the <code>!reset</code> tag that removes an attribute.</li>
+<li><a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html">NVIDIA Container Toolkit, installation guide</a>: what the GPU host needs so that a container can use the GPU.</li>
+<li><a href="https://slurm.schedmd.com/slurmrestd.html">Slurm documentation, slurmrestd</a> and <a href="https://slurm.schedmd.com/rest_quickstart.html">REST API quick start</a>: Unix socket listeners, rest_auth/local and rest_auth/jwt, and the versioned data parsers.</li>
+<li><a href="https://slurm.schedmd.com/dynamic_nodes.html">Slurm documentation, Dynamic Nodes</a>: slurmd -Z, MaxNodeCount and node sets, so that a configuration names no host.</li>
+<li><a href="https://slurm.schedmd.com/gres.html">Slurm documentation, Generic Resource (GRES) Scheduling</a> and <a href="https://slurm.schedmd.com/cgroup_v2.html">Control Group v2</a>: GPUs as resources, gres.conf, ConstrainDevices, and the systemd delegation slurmd needs.</li>
+<li><a href="https://slinky.schedmd.com/slurm-bridge/v1.0.4/index.html">SchedMD, Slinky slurm-bridge</a>: Slurm as the scheduler of Kubernetes pods, the next step for the GPU host.</li>
+<li><a href="https://edolstra.github.io/pubs/phd-thesis.pdf">Eelco Dolstra, "The Purely Functional Software Deployment Model", PhD thesis, Utrecht University, 2006</a>: the origin of Nix.</li>
+<li><a href="https://system-manager.net/main/">system-manager documentation</a>: NixOS modules on other distributions, generations, and the nix-installer it recommends.</li>
+<li><a href="https://docs.astral.sh/uv/concepts/projects/sync/">uv documentation, Locking and syncing</a>: uv.lock and uv sync --frozen.</li>
+<li><a href="https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html">NVIDIA, CUDA Compatibility, Minor Version Compatibility</a>: CUDA 13.x needs driver 580 or newer.</li>
+<li><a href="https://docs.k3s.io/installation/requirements?os=debian">K3s documentation, Requirements</a>: the ports a k3s node listens on and the ufw rules for its pod and service networks.</li>
+</ul>
+
 The APIs of the SDKs were taken from the installed packages at the versions pinned in <code>ts/package.json</code>, and every behaviour described was exercised by the code in this package. The optional <code>--k8s-docs</code> ingestion fetches pages of the Kubernetes documentation, which is published under CC BY 4.0. All measurements are this project's own; the files are in <code>bench/results/</code>.

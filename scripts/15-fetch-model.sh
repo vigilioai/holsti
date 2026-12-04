@@ -8,7 +8,7 @@
 #   HF_CACHE=/some/dir scripts/15-fetch-model.sh
 set -euo pipefail
 MODEL="${MODEL:-Qwen/Qwen3.5-4B}"
-HF_CACHE="${HF_CACHE:-/var/lib/rr/hf-cache}"
+HF_CACHE="${HF_CACHE:-/var/lib/holsti/hf-cache}"
 
 python3 -c 'import huggingface_hub' 2>/dev/null || {
   echo "needs: python3 -m pip install --user huggingface_hub"

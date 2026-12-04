@@ -52,6 +52,7 @@ export async function ask(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ state, questions }),
+    signal: AbortSignal.timeout(config.decisionTimeoutMs),
   });
   if (!res.ok)
     throw new Error(

@@ -5,16 +5,16 @@
 #                                  run scripts/15-fetch-model.sh first
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
-HF_CACHE="${HF_CACHE:-/var/lib/rr/hf-cache}"
+HF_CACHE="${HF_CACHE:-/var/lib/holsti/hf-cache}"
 if [ "${GPU:-0}" = "1" ] && [ ! -d "$HF_CACHE/hub" ]; then
   echo "no model in $HF_CACHE: run scripts/15-fetch-model.sh first"
   exit 1
 fi
 
 IMAGES=1 ./build.sh
-docker build -q -f deploy/docker/decision.Dockerfile -t rr-decision:1.0 .
+docker build -q -f deploy/docker/decision.Dockerfile -t holsti-decision:1.0 .
 # k3s runs its own containerd; images built by Docker have to be imported.
-for image in rr-agents:1.0 rr-rust:1.0 rr-decision:1.0; do
+for image in holsti-agents:1.0 holsti-rust:1.0 holsti-decision:1.0; do
   docker save "$image" | sudo k3s ctr images import -
 done
 

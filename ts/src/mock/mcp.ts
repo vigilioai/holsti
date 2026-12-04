@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
+import { VERSION } from "../version.js";
 
 const LOG = Array.from(
   { length: 200 },
@@ -23,7 +24,7 @@ const any = {
 };
 
 function build(): McpServer {
-  const s = new McpServer({ name: "kube-ops-mock", version: "1.0.0" });
+  const s = new McpServer({ name: "kube-ops-mock", version: VERSION });
   s.registerTool(
     "describe_incident",
     {

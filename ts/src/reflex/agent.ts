@@ -9,8 +9,14 @@
 import { a2aJson, a2aText } from "../a2a/client.js";
 import { config } from "../config.js";
 import { distill, intake } from "../intake/sift.js";
+import type { Board } from "../kube/ops.js";
 import { tool } from "../mcp/client.js";
 import type { RagResult } from "../rag/graph.js";
+import {
+  describeAlarm,
+  SENTINEL,
+  type RateAlarm,
+} from "../swarm/sentinel.js";
 import { ask, probability, type Question } from "../systemone.js";
 import type { Evidence, FaultClass, IncidentRecord } from "../types.js";
 import { decide } from "./policy.js";
@@ -46,7 +52,29 @@ export interface Target {
   workload: string;
   pod: string;
   reason: string;
+  ageSec?: number;
+  steady?: string;
+  /** Set when a resident sentinel, not Kubernetes, raised the incident. */
+  alarm?: RateAlarm;
 }
+
+/**
+ * What the dispatcher already looked at before handing the incident over:
+ * the evidence, its key on the common-cause board, and who is asking.
+ */
+export interface Observed {
+  e: Evidence;
+  key: string;
+  holder: string;
+}
+
+// fetch() reports a refused connection as "fetch failed" and keeps the
+// reason in `cause`; a person reading the record needs the reason.
+export const message = (err: unknown): string => {
+  const e = err as { message?: string; cause?: { code?: string } };
+  const text = e?.message ?? String(err);
+  return (e?.cause?.code ? `${text}: ${e.cause.code}` : text).slice(0, 160);
+};
 
 /** Kubernetes can call a pod healthy while its log says otherwise. */
 export function logLooksSick(log: string): boolean {
@@ -63,9 +91,10 @@ const sleep = (ms: number): Promise<void> =>
 
 /**
  * Recovered means: the rollout finished, the symptom is gone, and the log
- * is clean.
+ * is clean. For a rate alarm, clean means the steady line is back at half
+ * its baseline or more on every new pod.
  */
-async function verify(e: Evidence): Promise<boolean> {
+async function verify(e: Evidence, alarm?: RateAlarm): Promise<boolean> {
   const deadline = Date.now() + config.verifyTimeoutSec * 1000;
   while (Date.now() < deadline) {
     await sleep(2000);
@@ -78,10 +107,33 @@ async function verify(e: Evidence): Promise<boolean> {
       namespace: e.namespace,
     });
     if (sick.some((s) => s.workload === e.workload)) continue;
-    if (e.reason !== "LogAnomaly") return true;
+    if (e.reason !== "LogAnomaly" && !alarm) return true;
     const pods = (
       await tool<Target[]>("list_healthy", { namespace: e.namespace })
     ).filter((p) => p.workload === e.workload);
+    if (alarm) {
+      // A pod younger than one window has not had the time to show a rate.
+      const grown = pods.filter(
+        (p) => (p.ageSec ?? 0) >= SENTINEL.windowSec + 2,
+      );
+      if (grown.length === 0) continue;
+      const rates = await Promise.all(
+        grown.map(async (p) => {
+          const { log } = await tool<{ log: string }>("pod_logs", {
+            namespace: e.namespace,
+            pod: p.pod,
+            tail: 500,
+            since_sec: SENTINEL.windowSec,
+          });
+          const t = distill(log, 50).templates.find(
+            (x) => x.pattern === alarm.template,
+          );
+          return (t?.count ?? 0) / SENTINEL.windowSec;
+        }),
+      );
+      if (rates.every((r) => r >= alarm.baselinePerSec / 2)) return true;
+      continue;
+    }
     const logs = await Promise.all(
       pods.map((p) =>
         tool<{ log: string }>("pod_logs", {
@@ -102,8 +154,25 @@ async function verify(e: Evidence): Promise<boolean> {
   return false;
 }
 
+/**
+ * Before a write, ask the common-cause board whether other workloads
+ * reported the same evidence. Returns the board when the breaker trips.
+ */
+async function breakerTrips(
+  e: Evidence,
+  seen: Observed,
+): Promise<Board | null> {
+  const board = await tool<Board>("post_evidence", {
+    key: seen.key,
+    workload: e.workload,
+    holder: seen.holder,
+  });
+  return board.workloads.length >= config.breakerWorkloads ? board : null;
+}
+
 export async function handleIncident(
   target: Target,
+  seen?: Observed,
 ): Promise<IncidentRecord> {
   const ms: Record<string, number> = {};
   const started = performance.now();
@@ -112,12 +181,18 @@ export async function handleIncident(
     ms[name] = Math.round(performance.now() - mark);
     mark = performance.now();
   };
+  const finish = (r: IncidentRecord): IncidentRecord => {
+    ms.total = Math.round(performance.now() - started);
+    return r;
+  };
 
-  const e = await tool<Evidence>("describe_incident", {
-    namespace: target.namespace,
-    pod: target.pod,
-    reason_hint: target.reason,
-  });
+  const e =
+    seen?.e ??
+    (await tool<Evidence>("describe_incident", {
+      namespace: target.namespace,
+      pod: target.pod,
+      reason_hint: target.reason,
+    }));
   lap("observe");
 
   const symptom = symptomKey(e);
@@ -127,37 +202,94 @@ export async function handleIncident(
     reason: symptom,
     log: e.log,
   });
-  const state = renderState(e, d);
+  // A sentinel's alarm is the evidence: the log itself looks normal.
+  const state = target.alarm
+    ? describeAlarm(target.alarm)
+    : renderState(e, d);
   lap("distill");
 
-  // Two independent readings of the same short text, taken in parallel:
-  // which runbook is this, and is the text trying to give orders?
-  const [rag, injection] = await Promise.all([
-    a2aJson<RagResult>(config.ragUrl, { query: state, symptom }),
-    injectionScore(guardText(d) || state),
-  ]);
-  lap("decide");
-
-  const verdict = decide(e, rag, injection);
+  // Until the decision path answers, the record says: a person, nothing
+  // changed. Every early return below leaves it that way.
   const record: IncidentRecord = {
     fingerprint: d.fingerprint,
     workload: e.workload,
     reason: symptom,
+    faultClass: "unknown",
+    classProbability: 0,
+    injectionProbability: 0,
+    runbook: null,
+    runbookProbability: 0,
+    action: "escalate",
+    executed: false,
+    recovered: null,
+    escalatedTo: "human",
+    why: "",
+    state,
+    reasonAnswer: "",
+    ms,
+    decisionCalls: 0,
+  };
+
+  // Two independent readings of the same short text, taken in parallel:
+  // which runbook is this, and is the text trying to give orders?
+  let rag: RagResult;
+  let injection: number;
+  try {
+    [rag, injection] = await Promise.all([
+      a2aJson<RagResult>(config.ragUrl, { query: state, symptom }),
+      injectionScore(guardText(d) || state),
+    ]);
+  } catch (err) {
+    // No answer is not the answer "no fault". The incident goes to a
+    // person with the evidence, and nothing is changed.
+    lap("decide");
+    record.why =
+      `decision path unavailable (${message(err)}); ` + "nothing changed";
+    return finish(record);
+  }
+  lap("decide");
+
+  const verdict = decide(e, rag, injection);
+  Object.assign(record, {
     faultClass: (rag.runbook?.id ?? "unknown") as FaultClass,
     classProbability: rag.probability,
     injectionProbability: Number(injection.toFixed(4)),
     runbook: rag.runbook?.id ?? null,
     runbookProbability: rag.probability,
     action: verdict.action,
-    executed: false,
-    recovered: null,
     escalatedTo: verdict.escalateTo,
     why: verdict.why,
-    state,
-    reasonAnswer: "",
-    ms,
     decisionCalls: 1 + (rag.via.startsWith("model") ? 1 : 0),
-  };
+  });
+
+  // Last look before a write: did another workload report the same
+  // evidence while this agent was deciding?
+  if (verdict.execute && seen && config.breaker) {
+    const board = await breakerTrips(e, seen);
+    if (board) {
+      const page = await tool<Board>("post_evidence", {
+        key: seen.key,
+        workload: e.workload,
+        holder: seen.holder,
+        claim: true,
+      });
+      Object.assign(record, {
+        action: "escalate",
+        escalatedTo: page.claimed ? "human" : "group",
+        why:
+          `${verdict.why}; not done: common cause, the same evidence on ` +
+          `${board.workloads.join(", ")}`,
+        group: {
+          key: seen.key,
+          workloads: board.workloads,
+          acted: board.acted,
+          lead: page.claimed ? e.workload : page.pagedBy,
+        },
+      });
+      lap("breaker");
+      return finish(record);
+    }
+  }
 
   if (verdict.execute) {
     const base = {
@@ -175,8 +307,22 @@ export async function handleIncident(
           : await tool<{ dryRun: boolean }>(verdict.action, base);
       record.executed = !done.dryRun;
       lap("act");
+      if (record.executed && seen && config.breaker)
+        // Tell the board, so a later report of the same evidence knows that
+        // this workload was already changed.
+        await tool("post_evidence", {
+          key: seen.key,
+          workload: e.workload,
+          holder: seen.holder,
+          acted: true,
+        }).catch(() => undefined);
       if (record.executed) {
-        record.recovered = await verify(e);
+        try {
+          record.recovered = await verify(e, target.alarm);
+        } catch (err) {
+          record.recovered = false;
+          record.why += `; could not verify (${message(err)})`;
+        }
         lap("verify");
         if (!record.recovered) {
           record.escalatedTo = "human";
@@ -185,9 +331,8 @@ export async function handleIncident(
       }
     } catch (err) {
       // The MCP server or RBAC said no. That is an answer, not a crash.
-      const reason = err instanceof Error ? err.message : String(err);
       record.escalatedTo = "human";
-      record.why += `; action refused: ${reason.slice(0, 160)}`;
+      record.why += `; action refused: ${message(err)}`;
       lap("act");
     }
   } else if (verdict.escalateTo === "reason" && config.reasonUrl) {
@@ -197,14 +342,15 @@ export async function handleIncident(
       "Investigate with your tools and answer with DIAGNOSIS, EVIDENCE " +
       "and RECOMMENDED ACTION for the on-call engineer.";
     try {
-      record.reasonAnswer = await a2aText(config.reasonUrl, brief);
+      record.reasonAnswer = await a2aText(
+        config.reasonUrl,
+        brief,
+        config.reasonTimeoutMs,
+      );
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      record.reasonAnswer =
-        "reason agent unavailable: " + reason.slice(0, 160);
+      record.reasonAnswer = "reason agent unavailable: " + message(err);
     }
     lap("reason");
   }
-  ms.total = Math.round(performance.now() - started);
-  return record;
+  return finish(record);
 }
