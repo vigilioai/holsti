@@ -7,33 +7,50 @@
 
 # Holsti: reflex and reason for 24x7 operations
 
-Most decisions that keep an industrial operation running around the clock, in a factory, a trading system or a compute cluster, need very little language AI. Deterministic programs watch stability, runbooks say what to do, and agents apply them. A language model is needed only for the rare failure nobody has seen before. In this project's fourteen synthetic scenarios, 1 of 17 incidents needed one.
+Most decisions that keep an industrial operation running around the clock, in a factory, a trading system, or a compute cluster, need very little language AI. Deterministic monitors detect instability, runbooks define safe fixes, and a language model is consulted only for the rare failure nobody has seen before. Across fourteen synthetic fault scenarios (17 incidents) on a live Kubernetes cluster, **only 1 incident needed a language model**, and zero resources were deleted.
 
-Holsti is named after the Taiwan yellow tit (*Machlolophus holsti*, [黃山雀](https://en.wikipedia.org/wiki/Yellow_tit), huáng shānquè), a bird found only in the mountains of Taiwan. It lives only in the forest it is suited to and cannot use marginal habitat. Outside the breeding season it joins mixed-species flocks, and in Taiwan's mountain forests these flocks have leader species that are the first to sound the alarm when a predator is near.
+Holsti is a reference design and working implementation for Kubernetes on-call triage against a stand-in trading stack. A CPU decision model (`Von 1.3`) matches distilled evidence to Markdown runbooks, a guarded MCP server applies bounded writes under a least-privilege RBAC `Role`, and unseen faults escalate to a read-only LLM agent. Most of the system is TypeScript, with three small Rust programs where measurements demanded them: a front door for alert bursts (`intake`), a proxy in front of vLLM (`vllm-gate`), and a helper that measures cold starts (`rusage`).
 
-Each Holsti agent works like the bird. It handles one incident, acts only within the runbooks it knows, and hands everything else to a language model or a person. The deterministic monitors already running the operation play the leader species: they raise the alarm, and the agent then fetches the evidence itself before it acts.
-
-Every layer of protection has holes, and sometimes the holes line up (the Swiss cheese model). What gets through is the rare failure that every risk assessment rated as nearly impossible. Holsti is a reference design for practitioners and researchers to find out what their environment actually needs, how to contain the non-determinism of LLM-based components, and how to build a pipeline in which failures stay small.
-
-Version 1.0 was a group of solitary birds: every agent worked alone and never heard the others. Version 1.0.1 makes them a flock. Agents post the evidence they see where every other agent can read it, and a common cause across several workloads becomes one incident with one page, instead of several rollbacks that hide the cause. A resident sentinel per workload sounds the alarm for faults that print nothing, such as a market data feed that slows down without a warning. The thresholds the agents follow are calibrated on a shadow replay of labelled incidents instead of being chosen by hand. And when Holsti itself fails, a deadline, a default record or a dead man's switch makes sure a person hears about it.
-
-The reference implementation is an on-call triage system for a Kubernetes cluster that runs a stand-in for a trading stack. A decision model on CPU matches a fault to a runbook, a guarded MCP tool applies the fix, and **a language model is consulted only when nothing known fits**. The agents are TypeScript. Three small Rust programs sit where measurements said they had to: a front door for alert bursts, a proxy in front of vLLM, and a helper that measures cold starts.
+**Read the full interactive tutorial and measured benchmarks:** [vigilioai.github.io/holsti](https://vigilioai.github.io/holsti/) (also committed at `docs/holsti-tutorial.html` and attached to each [release](../../releases/latest) for offline viewing).
 
 ## Architecture
 
 ![Holsti architecture diagram](docs/images/architecture.png)
 
+Read the diagram from top center:
+
+* **Entry (`reflex swarm`):** Bursty alerts can enter through the Rust `intake` front door (CLI or AWS Lambda) before the reflex swarm spawns one short-lived TypeScript task per incident. A resident sentinel per workload raises the alarm for faults that print nothing, such as a market data feed that slows down without a warning.
+* **Fast path (yellow):** `kube-ops` holds the only credential that can change the cluster and fetches pod state and logs. The retrieval agent finds candidate runbooks and asks `Von 1.3` on CPU for a probability score. In parallel, the `guard` call scores untrusted log text for prompt-injection attempts.
+* **Escalation and slow path:** Known-unsafe faults and suspected prompt injections perform zero writes and escalate directly to a human. Only unmatched faults take the navy path, over A2A to the `reason agent` (Google ADK behind `vllm-gate` and `vLLM`), which sees read-only tools only.
+
+## Safety properties and scenario results
+
+* **Least-privilege RBAC:** In the workload namespace (`trading`), `get`/`list`/`watch` on pods, logs, events, deployments, and replicasets, and `patch` on deployments only. In its own namespace (`oncall`), Leases only: one agent per workload, and the dispatchers' heartbeat. No `delete`, no `secrets`, no `exec`, and no `ClusterRole`.
+* **Bounded, reversible writes:** Only three reversible MCP write tools on Deployments (`rollout_undo`, `rollout_restart`, and `set_memory_limit` with a hard ceiling), capped at three writes per workload in ten minutes.
+* **Read/write privilege split:** The LLM-backed `reason agent` reads untrusted text, holds no write token, and is offered no write tools by `kube-ops`.
+* **Injection guard and dry-run mode:** Untrusted logs are scored for instruction-like text before any write runs, and `SHADOW=1` on `kube-ops` turns every write into a server-side dry run.
+* **Common cause, one page:** The same evidence on two workloads or more within five minutes is one incident for a human, with no automatic action.
+* **Fails closed:** Every failure of Holsti itself ends in a page that says nothing was changed, and a watcher with its own identity, which can read one Lease and nothing else, pages when the dispatchers stop.
+
+All 14 scenarios in `bench/results/scenarios.json` pass on a real k3s cluster with zero deletions:
+
+| Path taken (14 scenarios, 17 incidents) | Incidents | Scenarios |
+|---|---:|---|
+| Auto-remediated by reflex runbook (0 LLM calls) | 9 | `bad-image`, `crash-config`, `oom`, `probe`, `stale-feed`, `silent-slow-feed` (raised by a sentinel; the feed printed nothing), `storm` (3 concurrent faults) |
+| Blocked and escalated to human (0 writes) | 4 | `unschedulable`, `clock-skew`, `injection` (prompt injection caught at p=0.74), `decision-down` (decision model unreachable) |
+| Common cause, one page for three workloads (0 writes) | 3 | `shared-config` (one bad edit to a ConfigMap all three services read) |
+| Escalated to read-only LLM reason agent (0 writes) | 1 | `novel` (unseen USB license dongle error; diagnosis only) |
+| Holsti's own dispatcher killed; the dead man's switch paged in 44 s | 0 | `dispatcher-dead` |
+
 ## Latency
 
 ![Measured latency of each step](docs/images/latency.png)
 
-The full explanation, with every listing and every number, is
-`docs/holsti-tutorial.html`. Each [release](../../releases/latest) carries
-the same page built for that version, ready to open in a browser.
+The chart is drawn from `bench/results/scenarios.json`. Every number in [the tutorial](https://vigilioai.github.io/holsti/) is generated from `bench/results/*.json`, and the generator stops if any result is missing.
 
 ## Quick start (no GPU needed)
 
-```
+```bash
 scripts/00-prereqs.sh                  # what is installed, changes nothing
 ./build.sh                             # test, compile, bundle, package
 YES=1 scripts/10-k3s-up.sh             # single-node cluster (system service)
@@ -42,69 +59,22 @@ kubectl apply -f deploy/scenarios/trading.yaml \
 pip install 'von-sdk>=1.3.7'
 von serve --host 127.0.0.1 --port 8100 --device cpu --model von-1.3 &
 ACTION_BUDGET=100 MOCK_LLM=1 scripts/40-dev-up.sh &
-scripts/50-eval.sh                     # fourteen scenarios, checked
+scripts/50-eval.sh                     # fourteen fault scenarios, checked
 ```
 
 To break one thing and watch one response:
 
-```
+```bash
 scripts/30-inject.sh crash-config
 . ./.dev.env && node ts/dist/bundle/swarm.mjs --once
 scripts/30-inject.sh reset
 ```
 
-## With the GPU
+## With a GPU
 
-The GPU jobs run from any machine that can reach the GPU host over SSH,
-a laptop included, and every result comes back into
-`bench/results/gpu-*.json`. Here, ssh, rsync and python3 are enough.
+The vLLM image is built on CUDA 13, so the GPU host needs NVIDIA driver 580 or newer; `scripts/00-prereqs.sh` checks it.
 
-As Slurm jobs, with the GPU host left as the Ubuntu it is: Nix and
-system-manager add Slurm, MUNGE and a one-node k3s beside it
-(`flake.nix`, `nix/host.nix`), uv installs vLLM and the decision model
-from `bench/gpu/pyenv/uv.lock`, and each phase is one batch job that asks
-for the GPU as a generic resource. Only the switch that changes the host
-asks for sudo, and it goes back to the previous generation when the
-health check fails.
-
-```
-# once, on the GPU host: Nix with flakes
-curl -sSfL https://artifacts.nixos.org/nix-installer | sh -s -- install
-
-GPU_HOST=me@rtx-box scripts/gpu/slurm.sh check    # the host, unchanged
-GPU_HOST=me@rtx-box scripts/gpu/slurm.sh switch   # Slurm, MUNGE, k3s
-GPU_HOST=me@rtx-box scripts/gpu/slurm.sh          # both phases
-python3 docs/build_tutorial.py                    # the page, with them
-```
-
-Or as containers, through the GPU host's Docker daemon over SSH: the host
-needs the NVIDIA driver, Docker Engine and the NVIDIA Container Toolkit,
-and nothing of this project.
-
-```
-GPU_HOST=me@rtx-box scripts/gpu/run.sh check   # host, images, GPU
-GPU_HOST=me@rtx-box scripts/gpu/run.sh         # all jobs, results back
-```
-
-Every docker command opens an SSH connection. Docker's documentation
-recommends letting them share one, in `~/.ssh/config`:
-
-```
-Host rtx-box
-  ControlMaster  auto
-  ControlPath    ~/.ssh/control-%C
-  ControlPersist yes
-```
-
-Both ways were rehearsed end to end over SSH against the test machine
-itself, without a GPU; the tutorial's section on the GPU jobs gives what
-those runs measured and what they cannot show.
-
-Or, on the GPU host itself, everything as pods. The vLLM image is built
-on CUDA 13, so the host needs NVIDIA driver 580 or newer;
-`scripts/00-prereqs.sh` checks it.
-
-```
+```bash
 scripts/15-fetch-model.sh              # Qwen/Qwen3.5-4B into the pod's cache
 GPU=1 scripts/20-deploy.sh             # everything as pods, vLLM included
 scripts/55-incluster-check.sh          # one fault, injected and watched
@@ -112,31 +82,19 @@ kubectl -n oncall port-forward deploy/llm 8000:8000 8080:8080 &
 scripts/63-bench-vllm-prefix.sh        # what the gateway is worth to vLLM
 ```
 
-This path was measured on an RTX 3060 (12 GB) with version 1.0.0 and FP8
-weights: the vLLM pod was ready 108 s after its container started, 74.6 %
-of the prompt tokens came from vLLM's cache through the gateway against
-0.0 % directly, and the reason step of the novel fault took 13.4 s on the
-real model. Version 1.0.0 as published did not run there: in bf16 the
-weights left too little memory for the cache, `latest` resolved to a vLLM
-that needs driver 580, and the reason pod's image lacked a package that
-ADK loads at run time. This version fixes all three. The tutorial's
-section "What ran, and on what" says which machine measured what, and its
-last section lists what is still open.
+On an RTX 3060 (12 GB) with FP8 weights, the vLLM pod was ready 108 s after its container started, 74.6 % of the prompt tokens came from vLLM's cache through the gateway against 0.0 % directly, and the reason step of the `novel` fault took 13.4 s on the real model. Those runs used release 1.0.0 with the FP8 flag added, and what they found is fixed in this release. The same measurements also run as Slurm or Docker jobs from another machine over SSH (`scripts/gpu/slurm.sh`, `scripts/gpu/run.sh`). The tutorial explains both, and its last section lists what is still open.
 
 ## Measure on your machine
 
-```
+```bash
 scripts/60-bench.sh                    # cold start, throughput, gateway,
                                        # chunking, swarm memory, sentinels,
                                        # decisions
 scripts/62-calibrate.sh                # shadow replay, thresholds per runbook
 scripts/45-door-check.sh > bench/results/door.json
 scripts/65-record-build.sh             # needs Docker
-python3 docs/build_tutorial.py         # the tutorial, from your results
+python3 docs/build_tutorial.py         # rebuild the tutorial from your results
 ```
-
-The tutorial contains no measured number typed by hand. It is generated
-from `bench/results/*.json`, and the generator stops if a result is missing.
 
 ## Layout
 
@@ -157,19 +115,16 @@ from `bench/results/*.json`, and the generator stops if a result is missing.
 | `scripts/` | numbered in the order they are used |
 | `bench/` | harnesses, the shadow replay and `results/` |
 
-## Safety properties, in one place
+## Design notes: why "Holsti" and what comes next
 
-No tool and no Role contains a delete. Writes are three reversible actions
-on Deployments in one namespace, at most three per workload in ten minutes.
-The agent that reads untrusted text holds no write token and is offered no
-write tool. `SHADOW=1` on the MCP server turns every write into a
-server-side dry run. The same evidence on two workloads or more is one
-incident: one page, no automatic action. Every failure of Holsti itself
-ends in a page that says nothing was changed, and a watcher with its own
-identity, which can read one Lease and nothing else, pages when the
-dispatchers stop. On the GPU host, the SSH key is the only credential that
-leaves it: Slurm jobs are submitted through a slurmrestd that lives for one
-run, as the user who logged in, on a Unix socket that serves only that
-user, and the MUNGE key is made there and never copied.
+Holsti is named after the Taiwan yellow tit (*Machlolophus holsti*, [黃山雀](https://en.wikipedia.org/wiki/Yellow_tit), huáng shānquè), a bird found only in the mountains of Taiwan. It lives only in the forest it is suited to and cannot use marginal habitat. Outside the breeding season it joins mixed-species flocks, where leader species are the first to sound the alarm when a predator is near.
 
-Licensed under Apache-2.0.
+Each Holsti agent works like the bird. It handles one incident, acts only within the runbooks it knows, and hands everything else to a language model or a person. The deterministic monitors already running the operation play the leader species: they raise the alarm, and the agent fetches the evidence itself before acting.
+
+Every layer of protection has holes, and sometimes the holes line up (the Swiss cheese model). What gets through is the rare failure that every risk assessment rated as nearly impossible. Holsti is built to help practitioners and researchers contain the non-determinism of LLM-based components and keep failures small.
+
+Version 1.0 was a group of solitary birds: every agent worked alone and never heard the others. Version 1.0.1 makes them a flock. Agents post the evidence they see where every other agent can read it, a common cause across several workloads becomes one incident, a resident sentinel per workload sounds the alarm for faults that print nothing, and the thresholds the agents follow are calibrated on a shadow replay of labelled incidents.
+
+---
+
+Licensed under [Apache-2.0](LICENSE). Built by [Vigilio AI](https://vigilio.ai). Determinism first. Intelligence where it matters.
