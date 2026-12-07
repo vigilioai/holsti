@@ -4,8 +4,9 @@
 # access to npm, crates.io and huggingface.co. Nothing is installed
 # system-wide.
 #
-#   ./build.sh            build and test everything
-#   IMAGES=1 ./build.sh   also build the two container images (needs Docker)
+#   ./build.sh              build and test everything
+#   MUSL_BUILD=1 ./build.sh also build static Linux musl binaries
+#   IMAGES=1 ./build.sh     also build the two container images (needs Docker)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
@@ -17,8 +18,26 @@ d = json.load(sys.stdin)
 print(d["chunks"], "chunks,", d["dims"], "dimensions,",
       "embedded in", d["embed_ms"], "ms")'
 }
+HOST_OS="$(uname -s)"
+HOST_ARCH="$(uname -m)"
 MUSL=x86_64-unknown-linux-musl
-OUT="rust/target/$MUSL/release"
+# Build static Linux musl binaries by default on Linux x86_64 (and whenever
+# IMAGES=1 is set, since rust.Dockerfile packages them). On macOS or non-x86_64
+# Linux, default to host release binaries unless MUSL_BUILD=1 is set.
+if [ -z "${MUSL_BUILD:-}" ]; then
+  if [ "$HOST_OS" = "Linux" ] && [ "$HOST_ARCH" = "x86_64" ]; then
+    MUSL_BUILD=1
+  elif [ "${IMAGES:-0}" = "1" ]; then
+    MUSL_BUILD=1
+  else
+    MUSL_BUILD=0
+  fi
+fi
+if [ "$MUSL_BUILD" = "1" ]; then
+  OUT="rust/target/$MUSL/release"
+else
+  OUT="rust/target/release"
+fi
 
 step "1/7 toolchain"
 node -e '
@@ -29,16 +48,24 @@ node -e '
   }'
 echo "node $(node -v), $(cargo --version), $(python3 --version)"
 
-step "2/7 rust: unit tests, host build, static build"
+if [ "$MUSL_BUILD" = "1" ]; then
+  step "2/7 rust: unit tests, host build, static build"
+else
+  step "2/7 rust: unit tests, host build"
+fi
 (cd rust && cargo test --release --quiet 2>&1 \
   | grep -E "^test result|FAILED|panicked" \
   | sed -E 's/; [0-9]+ ignored.*//' || true)
 (cd rust && cargo build --release --quiet)
-# A static musl binary runs in a scratch container and as a Lambda
-# bootstrap, whatever glibc the host or the runtime has.
-rustup target list --installed | grep -q "$MUSL" \
-  || rustup target add "$MUSL"
-(cd rust && cargo build --release --quiet --target "$MUSL")
+if [ "$MUSL_BUILD" = "1" ]; then
+  # A static musl binary runs in a scratch container and as a Lambda
+  # bootstrap, whatever glibc the host or the runtime has.
+  rustup target list --installed | grep -q "$MUSL" \
+    || rustup target add "$MUSL"
+  (cd rust && cargo build --release --quiet --target "$MUSL")
+else
+  echo "skipping static $MUSL build on $HOST_OS/$HOST_ARCH (set MUSL_BUILD=1 to cross-compile)"
+fi
 
 step "3/7 typescript: install, type-check, compile, bundle, unit tests"
 (cd ts && npm ci --no-audit --no-fund --loglevel=error)
@@ -54,9 +81,14 @@ step "5/7 retrieval index (downloads the 23 MB embedding model once)"
 
 step "6/7 Lambda packages"
 rm -rf dist/lambda
-mkdir -p dist/lambda/intake-rust dist/lambda/intake-ts
-cp "$OUT/intake" dist/lambda/intake-rust/bootstrap
+mkdir -p dist/lambda/intake-ts
 cp ts/dist/bundle/intake-lambda.mjs dist/lambda/intake-ts/
+if [ "$MUSL_BUILD" = "1" ]; then
+  mkdir -p dist/lambda/intake-rust
+  cp "$OUT/intake" dist/lambda/intake-rust/bootstrap
+else
+  echo "skipping dist/lambda/intake-rust/bootstrap (needs static $MUSL build)"
+fi
 
 step "7/7 artifacts"
 ls -l "$OUT/intake" "$OUT/vllm-gate" ts/dist/bundle/*.mjs \

@@ -9,10 +9,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 B="$ROOT/ts/dist/bundle"; R="$ROOT/bench/results"; mkdir -p "$R"
-TMP="$(mktemp -d)"; PIDS=()
-trap 'kill "${PIDS[@]}" 2>/dev/null || true; rm -rf "$TMP"' EXIT
-bg() { "$@" >/dev/null 2>&1 & PIDS+=($!); }
-want() { [ $# -eq 0 ] || [[ " ${ALL[*]} " == *" $1 "* ]]; }
+TMP="$(mktemp -d)"; PIDS=(); LAST_PID=""
+trap 'kill ${PIDS[@]+"${PIDS[@]}"} 2>/dev/null || true; rm -rf "$TMP"' EXIT
+bg() { "$@" >/dev/null 2>&1 & LAST_PID=$!; PIDS+=("$LAST_PID"); }
 ALL=("$@"); pick() { [ ${#ALL[@]} -eq 0 ] || [[ " ${ALL[*]} " == *" $1 "* ]]; }
 RUNS="${RUNS:-40}"
 
@@ -48,9 +47,10 @@ if pick gate; then
   echo "== gateway"
   bg env PORT=18000 node "$B/mock-llm.mjs"
   bg env GATE_LISTEN=127.0.0.1:18080 GATE_UPSTREAM=http://127.0.0.1:18000 GATE_MAX_INFLIGHT=64 rust/target/release/vllm-gate
+  GATE_PID="$LAST_PID"
   sleep 1
   GATE=http://127.0.0.1:18080 UPSTREAM=http://127.0.0.1:18000 node bench/gate.mjs > "$R/gate.json"
-  ps -o rss= -p "${PIDS[-1]}" | awk '{printf "{\"gate_rss_mb_after_bench\": %.1f}\n", $1/1024}' > "$R/gate-rss.json"
+  ps -o rss= -p "$GATE_PID" | awk '{printf "{\"gate_rss_mb_after_bench\": %.1f}\n", $1/1024}' > "$R/gate-rss.json"
 fi
 
 if pick swarm; then

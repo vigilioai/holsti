@@ -109,14 +109,19 @@ threads = [
 [x.join() for x in threads]
 concurrent_s = time.perf_counter() - t
 
-rss_mb = (
-    next(
-        int(l.split()[1])
-        for l in open(f"/proc/{proc.pid}/status")
-        if l.startswith("VmRSS")
-    )
-    / 1024
-)
+def rss_kb(pid):
+    status = f"/proc/{pid}/status"
+    if os.path.exists(status):
+        return next(
+            int(l.split()[1]) for l in open(status) if l.startswith("VmRSS")
+        )
+    out = subprocess.run(
+        ["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True
+    ).stdout.strip()
+    return int(out) if out.isdigit() else 0
+
+
+rss_mb = rss_kb(proc.pid) / 1024
 json.dump(
     {
         "model": "von-1.3 (ModernBERT-large, 395M parameters), CPU",

@@ -20,7 +20,7 @@ start() {
   PIDS+=($!)
   echo "  $name pid $!"
 }
-trap 'kill "${PIDS[@]}" 2>/dev/null || true' EXIT INT TERM
+trap 'kill ${PIDS[@]+"${PIDS[@]}"} 2>/dev/null || true' EXIT INT TERM
 
 export KUBE_API=http://127.0.0.1:8001
 export MCP_URL=http://127.0.0.1:7001/mcp

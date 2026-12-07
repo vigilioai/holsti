@@ -51,10 +51,14 @@ fn main() {
     let micros =
         |t: libc::timeval| t.tv_sec as i64 * 1_000_000 + t.tv_usec as i64;
     let cpu_us = micros(ru.ru_utime) + micros(ru.ru_stime);
+    // Linux reports ru_maxrss in KiB; macOS reports it in bytes.
+    #[cfg(target_os = "macos")]
+    let maxrss_kb = ru.ru_maxrss / 1024;
+    #[cfg(not(target_os = "macos"))]
+    let maxrss_kb = ru.ru_maxrss;
     let line = format!(
-        "{{\"wall_us\":{wall_us},\"maxrss_kb\":{},\"cpu_us\":{cpu_us},\
+        "{{\"wall_us\":{wall_us},\"maxrss_kb\":{maxrss_kb},\"cpu_us\":{cpu_us},\
          \"code\":{code}}}\n",
-        ru.ru_maxrss
     );
     // SAFETY: the caller opened this descriptor for this one report.
     let mut report = unsafe { std::fs::File::from_raw_fd(fd) };

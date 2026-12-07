@@ -12,12 +12,20 @@ any Python.
        > bench/results/coldstart.json
 """
 
-import argparse, json, os, statistics, subprocess, sys
+import argparse, json, os, shutil, statistics, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 B = os.path.join(ROOT, "ts", "dist", "bundle")
+HOST_LINUX_X86_64 = (
+    os.uname().sysname == "Linux" and os.uname().machine == "x86_64"
+)
 MUSL = os.path.join(ROOT, "rust", "target", "x86_64-unknown-linux-musl")
-RUSAGE = os.path.join(MUSL, "release", "rusage")
+MUSL_RUSAGE = os.path.join(MUSL, "release", "rusage")
+RUSAGE = (
+    MUSL_RUSAGE
+    if HOST_LINUX_X86_64 and os.path.exists(MUSL_RUSAGE)
+    else os.path.join(ROOT, "rust", "target", "release", "rusage")
+)
 
 
 def run_once(cmd, stdin_bytes, env, cwd):
@@ -111,13 +119,19 @@ def main():
     rust = os.path.join(ROOT, "rust", "target", "release", "intake")
     add("intake: Rust binary", [rust], a.runs, ev, size_of=[rust])
     static = os.path.join(MUSL, "release", "intake")
-    add(
-        "intake: Rust binary, static musl (the Lambda artefact)",
-        [static],
-        a.runs,
-        ev,
-        size_of=[static],
-    )
+    if HOST_LINUX_X86_64 and os.path.exists(static):
+        add(
+            "intake: Rust binary, static musl (the Lambda artefact)",
+            [static],
+            a.runs,
+            ev,
+            size_of=[static],
+        )
+    else:
+        print(
+            "skipping static musl intake (not built for this host)",
+            file=sys.stderr,
+        )
     add(
         "intake: Node, esbuild bundle",
         node + [f"{B}/intake-cli.mjs"],
@@ -142,7 +156,12 @@ def main():
         size_of=[f"{tsc}/cli.js", f"{tsc}/sift.js"],
     )
     add("floor: node -e '' (runtime only)", node + ["-e", ""], a.runs)
-    add("floor: /bin/true (process only)", ["/bin/true"], a.runs)
+    true_bin = (
+        "/bin/true"
+        if os.path.exists("/bin/true")
+        else (shutil.which("true") or "/usr/bin/true")
+    )
+    add("floor: /bin/true (process only)", [true_bin], a.runs)
 
     # 2. Long-running services: time from exec until every module is loaded.
     gate = os.path.join(ROOT, "rust", "target", "release", "vllm-gate")
@@ -198,24 +217,46 @@ def main():
 
 
 def machine():
-    cpu = next(
-        (
-            l.split(":")[1].strip()
-            for l in open("/proc/cpuinfo")
-            if l.startswith("model name")
-        ),
-        "?",
-    )
-    mem = (
-        int(
-            next(
-                l.split()[1]
-                for l in open("/proc/meminfo")
-                if l.startswith("MemTotal")
-            )
+    if os.path.exists("/proc/cpuinfo"):
+        cpu = next(
+            (
+                l.split(":", 1)[1].strip()
+                for l in open("/proc/cpuinfo")
+                if l.startswith(("model name", "Model"))
+            ),
+            os.uname().machine,
         )
-        // 1024
-    )
+    elif sys.platform == "darwin":
+        cpu = (
+            subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            or os.uname().machine
+        )
+    else:
+        cpu = os.uname().machine
+
+    if os.path.exists("/proc/meminfo"):
+        mem = (
+            int(
+                next(
+                    l.split()[1]
+                    for l in open("/proc/meminfo")
+                    if l.startswith("MemTotal")
+                )
+            )
+            // 1024
+        )
+    elif sys.platform == "darwin":
+        raw = subprocess.run(
+            ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True
+        ).stdout.strip()
+        mem = int(raw) // (1024 * 1024) if raw.isdigit() else 0
+    else:
+        mem = 0
+
     node = subprocess.run(
         ["node", "-v"], capture_output=True, text=True
     ).stdout.strip()
