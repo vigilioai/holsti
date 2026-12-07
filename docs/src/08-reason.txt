@@ -16,7 +16,7 @@ The agent is built with Google's [[adk|Agent Development Kit]]. It combines ever
 <dt><code>model: new OpenAiCompatLlm({ model, baseUrl, sessionId })</code></dt>
 <dd>The language model. ADK for TypeScript ships with Gemini models; this class adapts it to any server that speaks the OpenAI chat completions format, which vLLM does. It is described below.</dd>
 <dt><code>instruction: INSTRUCTION</code></dt>
-<dd>Five fixed sentences. They contain no date, no request id and nothing else that changes between requests. The reason is economic, not stylistic: the instruction is the first thing in every prompt, and a prompt whose beginning never changes is what lets vLLM reuse its cached computation (((s-prefix))).</dd>
+<dd>Five fixed sentences with no date, request id or anything else that varies between requests. Keeping the prefix identical from the first token lets vLLM reuse its cached computation (((s-prefix))).</dd>
 <dt><code>beforeToolCallback: logToolCall</code></dt>
 <dd>Writes one line, <code>tool pod_logs</code> for instance, to the agent's log before each tool runs, so that the log of a run shows the steps the model took. ADK writes its own line for a tool call at debug level, below its default, so without this hook the log of a run shows no tool calls at all, and the first run on the GPU host looked exactly like that. Only the name is written: the arguments can carry cluster text.</dd>
 <dt><code>afterToolCallback: quarantineHostileOutput</code></dt>
@@ -93,9 +93,9 @@ The limits of this guard are the limits measured in ((s-guard)): it is a probabi
 
 <b>ADK refused to start.</b> Called without that flag and without its own authentication configured, <code>toA2a</code> throws: it will not mount an unauthenticated A2A server. That is a good default, and the error message names the flag. The wrong fix is to set the flag and move on. The right one is what the listing shows: put real authentication in front, then tell ADK that it has been handled.
 
-<b>The agent card was fetched from a URL that did not exist.</b> <code>RemoteA2AAgent</code> appends the well-known path to whatever it is given. Passing the full card URL produced a path with <code>.well-known</code> in it twice and a 404 that surfaced only when the model first tried to use the tool. The fix is to pass the base URL. How to notice: request the card yourself with curl before blaming the agent.
+<b>The agent card was fetched from a URL that did not exist.</b> <code>RemoteA2AAgent</code> appends the well-known path to whatever it is given. Passing the full card URL produced a path with <code>.well-known</code> in it twice and a 404 that surfaced only when the model first tried to use the tool. The fix is to pass the base URL; fetch the card directly with curl to check the path before debugging the agent.
 
-<b>The pod stopped as soon as it started.</b> On the GPU host the agent ran as a local process and stopped at once as a pod. Started by hand in a copy of the image's file layout, it printed <code>toA2a requires the optional peer dependency "express", which is not installed</code>. The listing imports Express itself, and esbuild put that copy into the bundle. ADK loads Express again, with its A2A server module and the MCP client, by names it computes at run time, and a bundler cannot follow a name that does not exist until the code runs. A local process found the three packages in <code>ts/node_modules</code>; the image had only the bundles and the embedding runtime. The fix installs the three into the image beside the embedding runtime, at the versions in the lock file (<code>build.sh</code>). How to notice: start the image, not only the process, before calling a build done.
+<b>The pod stopped as soon as it started.</b> On the GPU host the agent ran as a local process and stopped at once as a pod. Started by hand in a copy of the image's file layout, it printed <code>toA2a requires the optional peer dependency "express", which is not installed</code>. The listing imports Express itself, and esbuild put that copy into the bundle. ADK loads Express again, with its A2A server module and the MCP client, by names it computes at run time, and a bundler cannot follow a name that does not exist until the code runs. A local process found the three packages in <code>ts/node_modules</code>; the image had only the bundles and the embedding runtime. The fix installs the three into the image beside the embedding runtime, at the versions in the lock file (<code>build.sh</code>). Always test the built image, not only the local process, before calling a build done.
 
 ### s-reason-run | What a run looks like
 
@@ -107,7 +107,7 @@ real = text.split("RECOMMENDED ACTION:")[0].strip() + "\n[...]"
 emit("<blockquote>" + "<br>".join(esc(l) for l in real.split("\n") if l.strip()) + "</blockquote>")
 @end
 
-The scenario suite of ((s-results)) runs where there is no GPU, so there a scripted stand-in (<code>ts/src/mock/llm.ts</code>) plays the model. It requests the tool calls the skill tells a real model to make, in the same order: load the skill, read the pod's log, read the rollout history, ask the retrieval agent, then answer. That exercises everything around the model: the ADK loop, the skill loading, real MCP calls against the cluster, the A2A call, and the tool-output guard with the real decision model. On the test machine the reason step took {{rec("novel").ms.reason|,}} ms that way. The stand-in cannot exercise judgement, and its answer says so:
+The scenario suite of ((s-results)) runs where there is no GPU, so there a scripted stand-in (<code>ts/src/mock/llm.ts</code>) plays the model. It requests the tool calls the skill tells a real model to make, in the same order: load the skill, read the pod's log, read the rollout history, ask the retrieval agent, then answer. That exercises everything around the model: the ADK loop, the skill loading, real MCP calls against the cluster, the A2A call, and the tool-output guard with the real decision model. On the test machine the reason step took {{rec("novel").ms.reason|,}} ms that way. The stand-in cannot exercise judgment, and its answer says so:
 
 @py
 text = rec("novel").reasonAnswer
@@ -127,7 +127,7 @@ Which model answers is set by one environment variable, <code>LLM_BASE_URL</code
 ? Why is hostile log text replaced in a tool callback, and not handled by telling the model to ignore it?
 - Callbacks are faster than prompts :: Speed is not the point; the callback costs a decision-model call.
 - The model cannot read system prompts :: It can, and the prompt does say that logs are data.
-+ An instruction to the model is advice that the hostile text competes with on equal terms; removing the text before the model sees it does not depend on the model's obedience :: The attack and the defence would otherwise be two sentences in the same context window.
++ An instruction to the model is advice that the hostile text competes with on equal terms; removing the text before the model sees it does not depend on the model's obedience :: The attack and the defense would otherwise be two sentences in the same context window.
 ? What does the skill mechanism save, compared with putting the triage procedure into the system prompt?
 + Prompt length on every request: only the name and description are present until the model loads the procedure :: With one skill the saving is small, and with many it is the difference between a prompt of twenty lines and one of several hundred.
 - A round trip to the model :: It adds one: the model has to ask for the skill.

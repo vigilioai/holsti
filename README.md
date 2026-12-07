@@ -11,7 +11,7 @@ Most decisions that keep an industrial operation running around the clock, in a 
 
 Holsti is a reference design and working implementation for Kubernetes on-call triage against a stand-in trading stack. A CPU decision model (`Von 1.3`) matches distilled evidence to Markdown runbooks, a guarded MCP server applies bounded writes under a least-privilege RBAC `Role`, and unseen faults escalate to a read-only LLM agent. Most of the system is TypeScript, with three small Rust programs where measurements demanded them: a front door for alert bursts (`intake`), a proxy in front of vLLM (`vllm-gate`), and a helper that measures cold starts (`rusage`).
 
-42-second silent walkthrough (14 live k3s scenarios and RTX 3060 GPU benchmark):
+41-second silent walkthrough (14 live k3s scenarios and RTX 3060 GPU benchmark):
 
 
 https://github.com/user-attachments/assets/dd91d454-50e8-4e8a-b2a5-89e0595b3884
@@ -60,7 +60,7 @@ The chart is drawn from `bench/results/scenarios.json`. Every number in [the tut
 ```bash
 scripts/00-prereqs.sh                  # what is installed, changes nothing
 ./build.sh                             # test, compile, bundle, package
-YES=1 scripts/10-k3s-up.sh             # single-node cluster (system service)
+YES=1 scripts/10-k3s-up.sh             # single-node cluster (Linux, system service)
 kubectl apply -f deploy/scenarios/trading.yaml \
               -f deploy/k8s/00-oncall-rbac.yaml
 pip install 'von-sdk>=1.3.7'
@@ -89,7 +89,7 @@ kubectl -n oncall port-forward deploy/llm 8000:8000 8080:8080 &
 scripts/63-bench-vllm-prefix.sh        # what the gateway is worth to vLLM
 ```
 
-On an RTX 3060 (12 GB) with FP8 weights, the vLLM pod was ready 108 s after its container started, 74.6 % of the prompt tokens came from vLLM's cache through the gateway against 0.0 % directly, and the reason step of the `novel` fault took 13.4 s on the real model. Those runs used release 1.0.0 with the FP8 flag added, and what they found is fixed in this release. The same measurements also run as Slurm or Docker jobs from another machine over SSH (`scripts/gpu/slurm.sh`, `scripts/gpu/run.sh`). The tutorial explains both, and its last section lists what is still open.
+On an RTX 3060 (12 GB) with FP8 weights, the vLLM pod was ready 108 s after its container started, 74.6 % of the prompt tokens came from vLLM's cache through the gateway against 0.0 % directly, and the reason step of the `novel` fault took 13.4 s on the real model. Those runs used release 1.0.0 with the FP8 flag added; the fixes landed in 1.0.1. The same measurements also run as Slurm or Docker jobs from another machine over SSH (`scripts/gpu/slurm.sh`, `scripts/gpu/run.sh`). The tutorial explains both, and its last section lists what is still open.
 
 ## Measure on your machine
 
@@ -128,9 +128,9 @@ Holsti is named after the Taiwan yellow tit (*Machlolophus holsti*, [黃山雀](
 
 Each Holsti agent works like the bird. It handles one incident, acts only within the runbooks it knows, and hands everything else to a language model or a person. The deterministic monitors already running the operation play the leader species: they raise the alarm, and the agent fetches the evidence itself before acting.
 
-Every layer of protection has holes, and sometimes the holes line up (the Swiss cheese model). What gets through is the rare failure that every risk assessment rated as nearly impossible. Holsti is built to help practitioners and researchers contain the non-determinism of LLM-based components and keep failures small.
+Version 1.0 was a group of solitary birds: every agent worked alone and never heard the others. Version 1.0.1 makes them a flock: agents post shared evidence to a Lease board so one common cause becomes a single incident, resident sentinels flag silent slowdowns, and decision thresholds are calibrated on a shadow replay of labeled incidents. Version 1.0.2 adds macOS and non-x86_64 host support for local builds and benchmarks.
 
-Version 1.0 was a group of solitary birds: every agent worked alone and never heard the others. Version 1.0.1 makes them a flock. Agents post the evidence they see where every other agent can read it, a common cause across several workloads becomes one incident, a resident sentinel per workload sounds the alarm for faults that print nothing, and the thresholds the agents follow are calibrated on a shadow replay of labelled incidents.
+Every layer of protection has holes, and sometimes the holes line up (the Swiss cheese model). What gets through is the rare failure that every risk assessment rated as nearly impossible. Holsti is built to help practitioners and researchers contain the non-determinism of LLM-based components and keep failures small.
 
 ---
 

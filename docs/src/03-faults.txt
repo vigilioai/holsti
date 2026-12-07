@@ -2,7 +2,7 @@
 
 ### s-fault-words | Is it still called fault injection?
 
-Yes. [[fault-injection|Fault injection]] is the act: making a specific failure happen on purpose. The term predates the cloud by decades and is still the precise one for what <code>scripts/30-inject.sh</code> does. Two neighbouring terms are often used as if they meant the same thing, and they do not. [[chaos-engineering|Chaos engineering]] is the discipline around the act: state what "healthy" means in numbers, predict that it will survive a fault, inject the fault, and compare. A [[game-day|game day]] is the scheduled exercise in which people are in the room and the response of the team is what is being tested. This chapter does the first, borrows the method of the second (every scenario has an expected outcome that a script checks), and leaves the third to you.
+Yes. [[fault-injection|Fault injection]] is the act: making a specific failure happen on purpose. The term predates the cloud by decades and is still the precise one for what <code>scripts/30-inject.sh</code> does. Two neighboring terms are often used as if they meant the same thing, and they do not. [[chaos-engineering|Chaos engineering]] is the discipline around the act: state what "healthy" means in numbers, predict that it will survive a fault, inject the fault, and compare. A [[game-day|game day]] is the scheduled exercise in which people are in the room and the response of the team is what is being tested. This chapter does the first, borrows the method of the second (every scenario has an expected outcome that a script checks), and leaves the third to you.
 
 ### s-stack | A stack that fails for real
 
@@ -53,7 +53,7 @@ rows = [
 emit(table(["Fault", "What is injected", "What the cluster shows", "Right response"], rows))
 @end
 
-Five of the faults, and the silent slowdown, have a runbook whose action the automation may take. Four test judgement: unschedulable and clock-skew are known faults whose runbook says not to act, injection is an attack, and novel is unknown. A system that fixed those six and also "fixed" these four would be worse than no automation. The two that break several workloads look alike from a distance and need opposite responses. In the storm, three workloads fail for three unrelated reasons, and three fixes in parallel are right. In shared-config, three workloads fail for one reason that no deployment contains, and three rollbacks hide that reason behind three green records (((s-breaker))).
+Five of the faults, and the silent slowdown, have a runbook whose action the automation may take. Four test judgment: unschedulable and clock-skew are known faults whose runbook says not to act, injection is an attack, and novel is unknown. A system that fixed those six and also "fixed" these four would be worse than no automation. The two that break several workloads look alike from a distance and need opposite responses. In the storm, three workloads fail for three unrelated reasons, and three fixes in parallel are right. In shared-config, three workloads fail for one reason that no deployment contains, and three rollbacks hide that reason behind three green records (((s-breaker))).
 
 Two more scenarios break Holsti itself rather than the trading stack, and the evaluation injects them on its own. In decision-down the feed handler crashes as in crash-config while the decision model cannot be reached. In dispatcher-dead a running dispatcher process is killed. ((s-fail-closed)) explains what each one has to produce.
 

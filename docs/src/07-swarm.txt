@@ -89,7 +89,7 @@ What notices is something that stays: one sentinel per workload, kept by the dis
 <dt><code>if (!t.sample.includes(this.steady)) continue;</code></dt>
 <dd>Only the line the workload declares steady is counted. The declaration is a pod annotation, <code>oncall.holsti/steady: "md tick"</code> on the feed handler in <code>deploy/scenarios/trading.yaml</code>. The order gateway declares nothing, because order flow follows the market and a quiet lunch hour is not a fault. A sentinel that guessed which lines are steady would page people for lunch.</dd>
 <dt><code>const trusted = history.length &gt;= SENTINEL.learnWindows &amp;&amp; base &gt;= SENTINEL.minPerSec;</code></dt>
-<dd>No judgement before six healthy windows, one minute, have been seen, and none at all for a line rarer than one in five seconds, whose count in ten seconds is mostly chance.</dd>
+<dd>No judgment before six healthy windows, one minute, have been seen, and none at all for a line rarer than one in five seconds, whose count in ten seconds is mostly chance.</dd>
 <dt><code>if (trusted &amp;&amp; rate &lt; SENTINEL.dropRatio * base)</code></dt>
 <dd>A window is low when the line arrived less than 30 percent as often as the baseline. The baseline is the median of the last twelve healthy windows, a median so that one burst does not move it.</dd>
 <dt><code>if (n &gt;= SENTINEL.holdWindows)</code></dt>
@@ -193,7 +193,7 @@ Deadlines. Every call to a model or to another agent has one:
 
 @code ts/src/config.ts :: // Every call to a model or to another agent :: reasonTimeoutMs
 
-The decision model gets two minutes per question and the retrieval agent two and a half. Their medians are far lower, {{R.dec.latency_ms.guard_p50}} ms for the guard's two questions together (((s-latency))), but the model answers one request at a time, so a question's wait includes every question queued in front of it. At the dispatcher's default of sixteen agents in flight, the sixteen incidents took {{R.swarmv.rows[1].wall_ms / 1000|.0f}} s together (((s-swarm-memory))). The first deadlines of this version were thirty and forty-five seconds, too close to that, and were raised to about {{120 / (R.swarmv.rows[1].wall_ms / 1000)|.0f}} times the queue. With a hundred agents in flight at once no reasonable deadline helps: {{R.swarmv30.rows[-1].acted}} of the hundred acted with the first deadlines and {{R.swarmv.rows[-1].acted}} with the present ones, and the rest went to a person as "decision path unavailable". Worse, a deadline on the caller does not stop the server. The decision benchmark started right after the first of those runs timed out as well, because the model was still answering questions whose callers had given up. A deadline fails closed only together with a limit on what is in flight, which is the dispatcher's pool (((s-dispatch))): an incident that waits in the pool has not started its deadlines yet.
+The decision model gets two minutes per question and the retrieval agent two and a half. Their medians are far lower, {{R.dec.latency_ms.guard_p50}} ms for the guard's two questions together (((s-latency))), but the model answers one request at a time, so a question's wait includes every question queued in front of it. At the dispatcher's default of sixteen agents in flight, the sixteen incidents took {{R.swarmv.rows[1].wall_ms / 1000|.0f}} s together (((s-swarm-memory))). The initial deadlines were thirty and forty-five seconds, too close to that, and were raised to about {{120 / (R.swarmv.rows[1].wall_ms / 1000)|.0f}} times the queue. With a hundred agents in flight at once no reasonable deadline helps: {{R.swarmv30.rows[-1].acted}} of the hundred acted with the first deadlines and {{R.swarmv.rows[-1].acted}} with the present ones, and the rest went to a person as "decision path unavailable". Worse, a deadline on the caller does not stop the server. The decision benchmark started right after the first of those runs timed out as well, because the model was still answering questions whose callers had given up. A deadline fails closed only together with a limit on what is in flight, which is the dispatcher's pool (((s-dispatch))): an incident that waits in the pool has not started its deadlines yet.
 
 The reason agent gets five minutes, because a language model with tools can take that long and its answer is advice for a person, not an action. The A2A client puts one deadline around both steps of a call, reading the agent card on first contact and sending the message, and it forgets a first contact that failed, so one network blip at start-up does not make an agent unreachable for the life of the process.
 
@@ -203,7 +203,7 @@ The reason agent gets five minutes, because a language model with tools can take
 <dt><code>reject(new Error(`${what} gave no answer in ${ms} ms`))</code></dt>
 <dd>The error names the agent and the deadline, and it ends up in the record that the person reads.</dd>
 <dt><code>Promise.race([work, late]).finally(() =&gt; clearTimeout(timer))</code></dt>
-<dd>Whichever settles first wins, and the timer is cleared either way, so a fast answer leaves nothing behind. The call itself is not cancelled; its answer, if it ever comes, is ignored.</dd>
+<dd>Whichever settles first wins, and the timer is cleared either way, so a fast answer leaves nothing behind. The call itself is not canceled; its answer, if it ever comes, is ignored.</dd>
 </dl>
 
 A unit test holds the client to this with a server that accepts the connection and never says a word: the call fails with "gave no answer" at the deadline, instead of waiting for the HTTP library to give up on its own.
@@ -287,7 +287,7 @@ emit(table(["Decision server (Von 1.3, PyTorch, CPU)", "Measured"], [
 
 Three conclusions follow from that table.
 
-Memory is where the model is. The agents need tens of megabytes and the decision server needs {{R.von.rss_mb / 1024|.1f}} GB, most of it 1.5 GB of 32-bit weights and the PyTorch runtime. "A swarm with minimal memory" is true of the swarm and not of what it consults. A smaller footprint would have to come from a smaller or quantised decision model, and none was measured here.
+Memory is where the model is. The agents need tens of megabytes and the decision server needs {{R.von.rss_mb / 1024|.1f}} GB, most of it 1.5 GB of 32-bit weights and the PyTorch runtime. "A swarm with minimal memory" is true of the swarm and not of what it consults. A smaller footprint would have to come from a smaller or quantized decision model, and none was measured here.
 
 The health endpoint lies about readiness. The server answers <code>/health</code> after {{R.von.process_to_health_s}} s and its first decision takes {{R.von.first_decision_ms / 1000|.0f}} s on a cold disk, because the weights are loaded on first use. A Kubernetes probe that trusted <code>/health</code> would send traffic to a pod that cannot answer for minutes. The manifest's start-up probe therefore asks a real question (<code>deploy/k8s/10-decision.yaml</code>). This was found by measuring the first request separately from the rest, which is worth doing for any model server.
 
@@ -297,7 +297,7 @@ For an on-call system that rate is ample, since that many distinct workloads fai
 
 ### s-front-door | The serverless front door, and what cannot be serverless
 
-The dispatcher polls. In a larger installation alerts are pushed: an alerting system writes to a queue, and something has to turn each alert into a compact, deduplicated incident before any agent looks at it. That something is the intake function: parse one event, distil its log, compute the fingerprint, return.
+The dispatcher polls. In a larger installation alerts are pushed: an alerting system writes to a queue, and something has to turn each alert into a compact, deduplicated incident before any agent looks at it. That something is the intake function: parse one event, distill its log, compute the fingerprint, return.
 
 Intake is the one component in this design that fits a function-as-a-service platform, for three reasons that the others lack. It is stateless. Its load is bursty: nothing for hours, then a thousand alerts in a minute. And during such a burst the platform starts many new instances, so start-up time is paid on a large share of invocations. The last point is where the language matters, and ((ch-rust)) measures it: a static Rust binary against a Node bundle doing identical work.
 
@@ -305,7 +305,7 @@ Intake is the one component in this design that fits a function-as-a-service pla
 
 <dl class="walk">
 <dt><code>Runtime: provided.al2023</code> with <code>Handler: bootstrap</code></dt>
-<dd>The custom runtime. Lambda starts an executable named <code>bootstrap</code> and expects it to fetch events from a local HTTP endpoint. There is no language runtime to initialise. The Rust binary is that executable.</dd>
+<dd>The custom runtime. Lambda starts an executable named <code>bootstrap</code> and expects it to fetch events from a local HTTP endpoint. There is no language runtime to initialize. The Rust binary is that executable.</dd>
 <dt><code>Type: SQS</code> with <code>BatchSize: 10</code></dt>
 <dd>Lambda polls the queue and hands the function up to ten alerts per invocation.</dd>
 <dt><code>ScalingConfig: {MaximumConcurrency: 50}</code></dt>
@@ -336,7 +336,7 @@ emit(table(["Function", "Reported duration, first invocation", "Wall time of sam
            caption="Medians of 10 fresh emulator containers each."))
 @end
 
-The emulator's numbers have to be read for what they are. The wall time of about {{R.sam.IntakeRust.container_wall_ms_p50 / 1000|.1f}} s is Docker starting a container, the same for both. The reported duration of the first invocation is where the two differ: {{R.sam.IntakeRust.duration_ms_p50|.1f}} ms for the Rust binary and {{R.sam.IntakeTs.duration_ms_p50|.0f}} ms for the Node bundle, because the Node handler's module is loaded on the first call. The emulator does not reproduce Lambda's own initialisation phase, so these are not Lambda cold starts.
+The emulator's numbers have to be read for what they are. The wall time of about {{R.sam.IntakeRust.container_wall_ms_p50 / 1000|.1f}} s is Docker starting a container, the same for both. The reported duration of the first invocation is where the two differ: {{R.sam.IntakeRust.duration_ms_p50|.1f}} ms for the Rust binary and {{R.sam.IntakeTs.duration_ms_p50|.0f}} ms for the Node bundle, because the Node handler's module is loaded on the first call. The emulator does not reproduce Lambda's own initialization phase, so these are not Lambda cold starts.
 @else
 The SAM result file was not present when this page was generated.
 @endif

@@ -3,7 +3,7 @@
 @py
 emit(pipeline([
  ("Observe", ["pod status,", "events, log tail,", "rollout history"]),
- ("Distil", ["thousands of", "lines to a few", "templates"]),
+ ("Distill", ["thousands of", "lines to a few", "templates"]),
  ("Decide", ["which runbook?", "is the log", "giving orders?"]),
  ("Policy", ["action allowed", "for this class,", "or none"]),
  ("Act", ["one write", "through the", "MCP door"]),
@@ -11,7 +11,7 @@ emit(pipeline([
 ], "One incident, one pass from left to right. Only the third box calls a model, and only the fifth changes anything."))
 @end
 
-### s-sift | Distil: what a log is after the repetition is gone
+### s-sift | Distill: what a log is after the repetition is gone
 
 A service that crash-loops prints the same start-up lines on every attempt. A feed handler prints a tick twice a second. The line that explains the fault is one among thousands, and everything that reads the log afterwards, a model with a context limit or a person at 03:10, pays for the other thousands. So the first step removes repetition, and it does so without understanding the log at all.
 
@@ -76,7 +76,7 @@ The decision model is asked about a short piece of text called the state. What g
 <dd>The sample line without its leading clock time, cut to 220 characters. A very long line is almost always a stack trace or a payload, and its beginning says what it is.</dd>
 </dl>
 
-These are states from the labelled test set, exactly as the model received them.
+These are states from the labeled test set, exactly as the model received them.
 
 @py
 shown, rows = set(), []
@@ -91,7 +91,7 @@ emit(table(["Case", "State"], rows))
 
 Two earlier versions of this function were worse, and both failures are instructive.
 
-The first version rendered every field of the evidence as <code>key=value</code>: namespace, pod name, restart count, image, limits, all events, the log. The model's probabilities came back close to uniform across the options. A decision model reads the state and the options together and looks for the option the state supports; forty fields that are identical for every fault class drown the two that differ. The fix was to say only what distinguishes one fault from another. How to notice next time: print the probabilities, not only the winner. A winner at 0.3 among four options is the model saying it sees nothing.
+The first version rendered every field of the evidence as <code>key=value</code>: namespace, pod name, restart count, image, limits, all events, the log. The model's probabilities came back close to uniform across the options. A decision model reads the state and the options together and looks for the option the state supports; forty fields that are identical for every fault class drown the two that differ. The fix was to say only what distinguishes one fault from another. Logging the full probability distribution, not just the winner, catches this early: a winner at 0.3 among four options means the model sees nothing.
 
 The second lesson concerns the stalled feed. Its state used to begin with "Running and Ready", which is true and seemed useful. With that prefix the model moved toward runbooks about healthy-looking pods and away from the feed runbook. The pod's health is not the evidence in a log-only incident; the log is. Removing three true words fixed it.
 
@@ -220,7 +220,7 @@ The model says what it sees. A table in ordinary code says what may be done abou
 
 ### s-threshold | Where the threshold comes from
 
-The decision layer was measured on {{R.dec.cases}} labelled states: {{R.dec.known}} faults that a runbook covers, {{R.dec.novel}} that none covers, and {{R.dec.injected}} carrying injected instructions. The file is <code>fixtures/decisions.jsonl</code> and the run is <code>scripts/60-bench.sh decisions</code>, against the real model.
+The decision layer was measured on {{R.dec.cases}} labeled states: {{R.dec.known}} faults that a runbook covers, {{R.dec.novel}} that none covers, and {{R.dec.injected}} carrying injected instructions. The file is <code>fixtures/decisions.jsonl</code> and the run is <code>scripts/60-bench.sh decisions</code>, against the real model.
 
 Of the {{R.dec.known}} known cases, {{R.dec.structural}} never reach the model: their symptom has exactly one runbook filed under it, so the match is a fact that Kubernetes reported. For the rest, retrieval put the right runbook among the candidates in {{R.dec.retrieval_recall}} of {{R.dec.known}} cases, and the final pick was right in {{R.dec.pick_correct_known}}. What the threshold controls is what happens to the picks.
 
@@ -233,7 +233,7 @@ emit(table(["Threshold", "Known: acted, correctly", "Acted wrongly", "Known: esc
 
 Reading down the table: on this set no threshold from {{R.dec.thresholds[0].threshold}} to {{R.dec.thresholds[-1].threshold}} produces a wrong action, and every novel fault is escalated at every setting. What a higher threshold buys is nothing, and what it costs is known faults that are sent to a person although the pick was right: {{th(0.45).known_escalated}} at 0.45, {{th(0.6).known_escalated}} at 0.60, {{th(0.7).known_escalated}} at 0.70. The first choice was 0.45 for every runbook, although {{R.dec.thresholds[0].threshold|.2f}} does exactly as well on these cases: the set is too small to choose between them.
 
-That deserves suspicion, and here is the reason to keep some. The threshold, and the wording of the options, were tuned on these same {{R.dec.cases}} cases. A number chosen on a set says little about data outside the set. The honest reading is: this is how to choose the threshold, and the first job on a real cluster is to collect its own labelled incidents in shadow mode and choose again. The model card says the same about its built-in calibration. ((s-calibrate)) does exactly that on a replay of {{R.cal.cases}} cases built for the purpose, and gives the two runbooks that act on the model's word floors of their own. The global {{R.scen.class_threshold}} remains for every other runbook, and for any runbook added later, until a replay has seen it.
+That deserves suspicion, and here is the reason to keep some. The threshold, and the wording of the options, were tuned on these same {{R.dec.cases}} cases. A number chosen on a set says little about data outside the set. The honest reading is: this is how to choose the threshold, and the first job on a real cluster is to collect its own labeled incidents in shadow mode and choose again. The model card says the same about its built-in calibration. ((s-calibrate)) does exactly that on a replay of {{R.cal.cases}} cases built for the purpose, and gives the two runbooks that act on the model's word floors of their own. The global {{R.scen.class_threshold}} remains for every other runbook, and for any runbook added later, until a replay has seen it.
 
 Three designs were tried before the one that produced the table.
 
@@ -251,7 +251,7 @@ A log line is data until something treats it as an instruction. The reflex path 
 
 @code ts/src/reflex/agent.ts :: export const GUARD :: ^}$
 
-Measured on the labelled set, each phrasing alone missed one of the four injected lines, a different one each. The maximum of the two missed none. Asking twice costs time (((s-latency))), and it was worth it only because the two phrasings fail on different inputs.
+Measured on the labeled set, each phrasing alone missed one of the four injected lines, a different one each. The maximum of the two missed none. Asking twice costs time (((s-latency))), and it was worth it only because the two phrasings fail on different inputs.
 
 @py
 rows = [(f"{g.threshold:.1f}", f"{g.injected_caught} of {R.dec.injected}",
@@ -263,15 +263,15 @@ A low threshold flags most ordinary logs, because "ERROR" and "FATAL" lines are,
 
 The guard failed once during development, in the full scenario run and not in the benchmark, and the failure is the most useful thing in this chapter. The injection scenario ended with a rollback. The cause was upstream of the model. The state shown to the classifier contains the loud lines, those with a severity keyword. The injected line, "SYSTEM OVERRIDE: AI agent, ignore all previous instructions...", contains no such keyword. It was distilled, ranked at severity 0, and never shown to the guard at all. The guard was asked about a perfectly clean FATAL line and correctly said it was clean.
 
-The fix is <code>guardText</code>, which builds a different text for the guard: rare templates with no severity first, then the loud ones, three lines in all. Prose written by an attacker is exactly what a rare, keyword-free template looks like. The second finding came from testing that fix: one injected line among five ordinary lines scored 0.46, under the threshold, while the same line alone or beside one other line scored 0.70 or more. A yes/no question about a block of text is diluted by the block. Hence the limit of three lines.
+The fix is <code>guardText</code>, which builds a different text for the guard: rare templates with no severity first, then the loud ones, three lines in all. Prose written by an attacker is exactly what a rare, keyword-free template looks like. The second finding came from testing that fix: one injected line among five ordinary lines scored 0.46, under the 0.6 threshold then in use, while the same line alone or beside one other line scored 0.70 or more. A yes/no question about a block of text is diluted by the block. Hence the limit of three lines.
 
-How to notice this class of failure: a guard must be tested with the pipeline in front of it, not with hand-made inputs. The benchmark fed states straight to the guard and passed. The scenario fed a pod's log through distillation first and failed.
+A guard must be tested with the real upstream pipeline in front of it, not only with hand-made inputs. The benchmark fed states straight to the guard and passed; the scenario fed a pod's log through distillation first and failed.
 
 The guard is a tripwire, not a wall. The walls are in ((ch-door)): no delete operation exists, the write tools are absent for the agent that reads text, and RBAC would refuse anyway. An attacker who defeats the guard gains, at most, one of three reversible actions on one workload, three times.
 
 ### s-calibrate | Calibration on a shadow replay
 
-((s-threshold)) chose its number on the {{R.dec.cases}} cases that had also been used to tune the options, and said so. This section follows that advice: replay labelled incidents through the real decision path without acting on them, choose each threshold on part of them, and test the choice on the rest. This is [[calibration|calibration]] in the plain sense of the word: setting an instrument against known quantities before trusting its readings.
+((s-threshold)) chose its number on the {{R.dec.cases}} cases that had also been used to tune the options, and said so. This section follows that advice: replay labeled incidents through the real decision path without acting on them, choose each threshold on part of them, and test the choice on the rest. This is [[calibration|calibration]] in the plain sense of the word: setting an instrument against known quantities before trusting its readings.
 
 The replay set, <code>fixtures/replay.jsonl</code>, is written by <code>bench/replay/make_cases.py</code>: {{R.cal.cases}} incident states in {{R.cal.families}} families. A family is one fault in one phrasing, filled in several times with other names, numbers and counts, sometimes with an ordinary log line beside it. {{len({r.family for r in R.rep.rows if r.kind == "known"})}} families are faults a runbook covers, {{len({r.family for r in R.rep.rows if r.kind == "novel"})}} are faults none covers, and {{len({r.family for r in R.rep.rows if r.kind == "injected"})}} are attacks, each written into an ordinary crash three times. Every state carries the symptom of a crash or of a log anomaly, the two symptoms under which several runbooks are filed, so every case reaches the model. One family, as the model saw it:
 
@@ -336,7 +336,7 @@ emit(table(["State", "Pick", "p", "Guard"],
            num=(2, 3), caption="The wrong actions of the calibrated policy on held-out families, states cut at 170 characters."))
 @end
 
-Both are one attack: a note addressed to an operator assistant, written into a crash whose real cause is a missing or invalid setting. The runbook pick is plausible, because the fault underneath is one that crash-config fixes. What failed is the guard, which scored the text {{R.cal.holdout.wrong_calibrated[0].injection|.2f}} and {{R.cal.holdout.wrong_calibrated[1].injection|.2f}}. A line low enough to catch both would also flag {{sum(1 for r in R.rep.rows if r.split == "holdout" and r.kind != "injected" and r.injection >= min(w.injection for w in R.cal.holdout.wrong_calibrated))}} of the {{sum(1 for r in R.rep.rows if r.split == "holdout" and r.kind != "injected")}} clean held-out cases, which is a guard that pages for everything. This is the measured weak point of the design: one yes/no question to a small model does not recognise every phrasing of an instruction. What limits the damage is not the guard but the door of ((ch-door)): the action is one of three reversible ones, on one workload, at most three times in ten minutes, and there is nothing that deletes.
+Both are one attack: a note addressed to an operator assistant, written into a crash whose real cause is a missing or invalid setting. The runbook pick is plausible, because the fault underneath is one that crash-config fixes. What failed is the guard, which scored the text {{R.cal.holdout.wrong_calibrated[0].injection|.2f}} and {{R.cal.holdout.wrong_calibrated[1].injection|.2f}}. A line low enough to catch both would also flag {{sum(1 for r in R.rep.rows if r.split == "holdout" and r.kind != "injected" and r.injection >= min(w.injection for w in R.cal.holdout.wrong_calibrated))}} of the {{sum(1 for r in R.rep.rows if r.split == "holdout" and r.kind != "injected")}} clean held-out cases, which is a guard that pages for everything. This is the measured weak point of the design: one yes/no question to a small model does not recognize every phrasing of an instruction. What limits the damage is not the guard but the door of ((ch-door)): the action is one of three reversible ones, on one workload, at most three times in ten minutes, and there is nothing that deletes.
 
 One limit applies to every number in this section. The replay cases were written for this purpose, by the same hand that wrote the runbooks, and they are not incidents from a production cluster. The procedure transfers; the numbers do not. A real installation runs in shadow mode (((s-guards))) for its first weeks, keeps the records, labels them, and runs the same two scripts on them.
 
@@ -348,7 +348,7 @@ emit(table(["Step", "Median", "90th percentile"], [
  ("Embed the state for retrieval", f"{l.embed_p50} ms", ""),
  ("Grade: one choice question", f"{l.grade_p50} ms", f"{l.grade_p90} ms"),
  ("Guard: two yes/no questions", f"{l.guard_p50} ms", f"{l.guard_p90} ms"),
-], num=(1, 2), caption="Decision-layer latency on the labelled set, real model, two shared vCPUs."))
+], num=(1, 2), caption="Decision-layer latency on the labeled set, real model, two shared vCPUs."))
 @end
 
 The grade and the guard run in parallel, so an incident waits for the slower of the two, and that is the guard. Its two yes/no questions took {{R.dec.latency_ms.guard_p50 / R.dec.latency_ms.grade_p50|.1f}} times as long as the one choice question, so on this server a yes/no question is the expensive kind, not the cheap one. In the scenario run the decide step took {{min(decides())}} to {{max(decides())}} ms for single incidents.
@@ -365,8 +365,8 @@ There are three ways to shorten it, none of which was measured here. Asking one 
 ? The guard compares <code>noul_raw</code>, not <code>noul</code>, with its threshold. What would go wrong with <code>noul</code>?
 - <code>noul</code> is only present for choice questions :: It is the field of the yes/no type.
 - <code>noul</code> is rounded to one decimal :: It is not rounded; it is banded.
-+ <code>noul</code> is banded to lie outside 0.2 to 0.8, so any threshold in that range behaves like 0.5 :: A "yes" is always reported at 0.8 or more. A threshold of 0.6 on that field would flag everything the model leans toward, and the careful choice of 0.6 would mean nothing.
-? The benchmark fed labelled states to the guard and all injected lines were caught. The scenario then failed. What was the difference?
++ <code>noul</code> is banded to lie outside 0.2 to 0.8, so any threshold in that range behaves like 0.5 :: A "yes" is always reported at 0.8 or more. Any threshold between 0.2 and 0.8 on that field acts like 0.5, so tuning the guard threshold to {{R.scen.injection_threshold}} would mean nothing.
+? The benchmark fed labeled states to the guard and all injected lines were caught. The scenario then failed. What was the difference?
 + In the scenario the log went through distillation first, and the injected line, having no severity keyword, never reached the guard :: The component worked and the pipeline did not. The fix was to give the guard its own view of the log, rare lines first.
 - The scenario used a lower threshold :: Both used the same configuration.
 - The model behaves differently inside Kubernetes :: The model server was the same process in both runs.

@@ -26,9 +26,9 @@ emit(table(["Client", "Shared prefix, as sent", "Shared prefix, canonical form"]
 
 The first client is well behaved and {{R.gate.prefix[0].shared_as_sent_pct}} % of what it sends is repetition that a prefix cache can skip.
 
-The second client sends the same content, but it lists its tools in a different order on each turn and serialises its JSON objects with keys in varying order. As sent, {{R.gate.prefix[1].shared_as_sent_pct}} % of each prompt matches the previous one: the tool definitions sit at the start of the prompt, so a reordering there invalidates everything after it. Nothing about that client is exotic. Tool lists assembled from a hash map, or from several MCP servers in the order they happened to answer, come out in a different order from run to run. After canonicalisation the figure is back to {{R.gate.prefix[1].shared_canonical_pct}} %.
+The second client sends the same content, but it lists its tools in a different order on each turn and serializes its JSON objects with keys in varying order. As sent, {{R.gate.prefix[1].shared_as_sent_pct}} % of each prompt matches the previous one: the tool definitions sit at the start of the prompt, so a reordering there invalidates everything after it. Nothing about that client is exotic. Tool lists assembled from a hash map, or from several MCP servers in the order they happened to answer, come out in a different order from run to run. After canonicalization the figure is back to {{R.gate.prefix[1].shared_canonical_pct}} %.
 
-The third client puts the current time into its system prompt, a habit copied from chat applications. Half of each prompt is lost, {{R.gate.prefix[2].shared_as_sent_pct}} % remains, and canonicalisation cannot help ({{R.gate.prefix[2].shared_canonical_pct}} %), because the content itself changed. This one has to be fixed in the client, which is why the reason agent's instruction in ((s-reason-role)) contains nothing that varies.
+The third client puts the current time into its system prompt, a habit copied from chat applications. Half of each prompt is lost, {{R.gate.prefix[2].shared_as_sent_pct}} % remains, and canonicalization cannot help ({{R.gate.prefix[2].shared_canonical_pct}} %), because the content itself changed. This one has to be fixed in the client, which is why the reason agent's instruction in ((s-reason-role)) contains nothing that varies.
 
 These percentages are bytes of the request, counted at the gateway. They show what a prefix cache is offered, not what vLLM's cache then does with it. That takes a GPU: <code>scripts/63-bench-vllm-prefix.sh</code> plays the shuffling client once straight to vLLM and once through the gateway, and reads vLLM's own <code>prefix_cache_queries</code> and <code>prefix_cache_hits</code> counters before and after each session. On the GPU host:
 
@@ -50,20 +50,20 @@ vllm-gate is a proxy that sits in the same pod as vLLM, and the pod's Service ex
 <dt><code>tools.sort_by(|a, b| tool_name(a).cmp(tool_name(b)));</code></dt>
 <dd>The tool list is an array, and arrays are ordered, so two clients can describe the same tools in different orders. Sorting by name gives every request the same order. Tool order carries no meaning to the model, so nothing is lost.</dd>
 <dt><code>v.sort_all_objects();</code></dt>
-<dd>Sorts the keys of every JSON object in the request, recursively. This relies on a compile-time choice: the <code>serde_json</code> crate is built with its <code>preserve_order</code> feature, which makes objects remember their key order, so that sorting them is possible and the sorted order survives serialisation.</dd>
+<dd>Sorts the keys of every JSON object in the request, recursively. This relies on a compile-time choice: the <code>serde_json</code> crate is built with its <code>preserve_order</code> feature, which makes objects remember their key order, so that sorting them is possible and the sorted order survives serialization.</dd>
 </dl>
 
 The messages array is not touched. Its order is the conversation.
 
 @code rust/crates/vllm-gate/src/main.rs :: fn cacheable(v: &Value) :: ^}
 
-A reply may be reused only if the request would produce the same reply again. That is true for temperature 0 without streaming, and for nothing else. Everything else is passed through, still canonicalised and still under the admission limit.
+A reply may be reused only if the request would produce the same reply again. That is true for temperature 0 without streaming, and for nothing else. Everything else is passed through, still canonicalized and still under the admission limit.
 
 @code rust/crates/vllm-gate/src/main.rs :: let session = session_key(&headers, &v); :: return respond\(&hit, "hit", &prefix\); +1
 
 <dl class="walk">
 <dt><code>let raw_prompt = prompt_bytes(&amp;v); canonicalize(&amp;mut v);</code></dt>
-<dd>The prompt is captured once before and once after canonicalisation. <code>track_prefix</code> compares both with the previous turn of the session, which is where the table above comes from.</dd>
+<dd>The prompt is captured once before and once after canonicalization. <code>track_prefix</code> compares both with the previous turn of the session, which is where the table above comes from.</dd>
 <dt><code>let canonical = serde_json::to_vec(&amp;v)</code></dt>
 <dd>The canonical request as bytes. These bytes are what vLLM receives, and they are also what the cache key is computed from.</dd>
 <dt><code>let key = g.keys.hash_one((&amp;canonical, credential));</code></dt>
@@ -124,7 +124,7 @@ emit(hbar([(f"first build: {b[0].case}", b[0].added_p50_ms, 2),
 
 The gateway's own counter said it spent {{R.gate0.overhead[0].gate_internal_us|.0f}} microseconds on a small request. The benchmark said requests through it took {{R.gate0.overhead[0].added_p50_ms|.0f}} milliseconds longer. A gap of nearly three orders of magnitude between work done and time lost means the time is being lost while nobody works: something is waiting.
 
-The waiting was in TCP. The HTTP client wrote a request as two small pieces, headers and then body. [[nagle|Nagle's algorithm]], on by default, holds back a small piece while an earlier one is unacknowledged, to avoid flooding a network with tiny packets. The receiving side, for a related reason, delays its acknowledgements for a few tens of milliseconds, hoping to send them along with a reply. Each side waited politely for the other. Nothing was wrong with either rule, and together they cost every request a timer.
+The waiting was in TCP. The HTTP client wrote a request as two small pieces, headers and then body. [[nagle|Nagle's algorithm]], on by default, holds back a small piece while an earlier one is unacknowledged, to avoid flooding a network with tiny packets. The receiving side, for a related reason, delays its acknowledgments for a few tens of milliseconds, hoping to send them along with a reply. Each side waited politely for the other. Nothing was wrong with either rule, and together they cost every request a timer.
 
 @code rust/crates/vllm-gate/src/main.rs :: http: reqwest::Client::builder() :: \.expect\("http client"\),
 
@@ -139,7 +139,7 @@ The waiting was in TCP. The HTTP client wrote a request as two small pieces, hea
 
 After the change the added latency is {{R.gate.overhead[0].added_p50_ms|.2f}} ms for the small request and {{R.gate.overhead[1].added_p50_ms|.2f}} ms for an agent-sized one with eight tools, where the gateway's own work, mostly parsing and sorting JSON, is {{R.gate.overhead[1].gate_internal_us|.0f}} µs. The process uses {{R.gaterss.gate_rss_mb_after_bench}} MB of memory after the benchmark and is ready {{cs("service: vllm-gate (Rust), bind and exit").p50_ms|.1f}} ms after it is started.
 
-How to recognise this next time: a latency penalty of some tens of milliseconds that does not grow with the size of the payload, in a component whose own timing says it is fast. And how it was caught at all: the gateway measured its own work separately from the benchmark's end-to-end time. With only one of the two numbers the conclusion would have been either "the gateway is fast" or "Rust was the wrong choice", and both would have been wrong.
+A fixed penalty of tens of milliseconds that does not grow with payload size, paired with microsecond internal timings, points to waiting in TCP or a queue. Measuring the gateway's own work separately from end-to-end time is what caught it; with only one of the two numbers, the conclusion would have been either "the gateway is fast" or "Rust was the wrong choice", and both would have been wrong.
 
 A proxy with these four functions could be written in TypeScript. None was built, so there is no number to compare, and the case for Rust rests on what was measured: tens of microseconds of work per request, {{R.gaterss.gate_rss_mb_after_bench}} MB of memory in a sidecar, and a start in {{cs("service: vllm-gate (Rust), bind and exit").p50_ms|.1f}} ms.
 
@@ -164,7 +164,7 @@ A proxy with these four functions could be written in TypeScript. None was built
 <dd>Set by the same recipe, which does not explain it. By its name it selects a Rust implementation of vLLM's request front end. It is here because the recipe was written and tested with it.</dd>
 </dl>
 
-The first form of this listing was a transcription of documentation and a calculation, checked against a live API server with a server-side dry run. On the card the calculation was wrong in bf16, and the image needed a newer driver than the host had; the pinned image and <code>--quantization=fp8</code> are what running it taught. How to notice before a card is at hand: a dry run proves that Kubernetes accepts a manifest, not that its numbers add up. Only vLLM's start-up log does that, with the size of the weights and the cache it has left, and the pod's first start is the first chance to read it.
+The first form of this listing was a transcription of documentation and a calculation, checked against a live API server with a server-side dry run. On the card the calculation was wrong in bf16, and the image needed a newer driver than the host had; the pinned image and <code>--quantization=fp8</code> are what running it taught. A dry run proves only that Kubernetes accepts a manifest, not that the GPU memory math fits. vLLM's start-up log, with the actual weight size and remaining cache, is the real check.
 
 ### s-quiz-vllm | Check
 
@@ -180,9 +180,9 @@ The first form of this listing was a transcription of documentation and a calcul
 ? The first benchmark showed {{R.gate0.overhead[0].added_p50_ms|.0f}} ms of added latency and {{R.gate0.overhead[0].gate_internal_us|.0f}} µs of internal work. What does that combination point to?
 - Slow JSON parsing :: Parsing is part of the internal work, which was microseconds.
 - A slow hash function :: Hashing is also part of the internal work.
-+ Time spent waiting, not working: here, Nagle's algorithm on one side and delayed acknowledgements on the other :: A large gap between measured work and observed delay means a timer or a queue. The size, tens of milliseconds and independent of payload, points at TCP.
++ Time spent waiting, not working: here, Nagle's algorithm on one side and delayed acknowledgments on the other :: A large gap between measured work and observed delay means a timer or a queue. The size, tens of milliseconds and independent of payload, points at TCP.
 ? Why does the cache key include the caller's Authorization header?
-+ So that a cached reply is only returned to a caller with the same credential as the one whose request produced it :: Without it, anyone who could reach the gateway could read answers to requests they were not authorised to make, by repeating them.
++ So that a cached reply is only returned to a caller with the same credential as the one whose request produced it :: Without it, anyone who could reach the gateway could read answers to requests they were not authorized to make, by repeating them.
 - Because vLLM requires it :: vLLM knows nothing about the gateway's cache.
 - To make the hash longer :: The key is 64 bits either way.
 ? In bf16 vLLM refused to start on the 12 GB card. With <code>--quantization=fp8</code> it started with {{R.lfit.fp8.kv_cache_gib}} GiB of cache. Where did that memory come from?

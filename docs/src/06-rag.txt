@@ -52,14 +52,14 @@ emit(table(["Section", "Text of runbooks/stale-feed.md"], rows))
 <dt><code>const sections = o.bySection ? rb.body.split(/\n(?=## )/) : [rb.body];</code></dt>
 <dd>The option that mattered. With <code>bySection</code>, the body is first divided at every second-level heading and each section is split on its own, so a chunk never contains parts of two sections. The lookahead <code>(?=## )</code> splits before a heading without consuming it, so each piece still starts with its own heading.</dd>
 <dt><code>const section = /^##\s+(.+)$/m.exec(piece)?.[1] ?? ...</code></dt>
-<dd>Each chunk is labelled with the heading it belongs to. Later, the graph looks for the chunk labelled "Remediate". That lookup is the reason section boundaries are not a matter of taste here.</dd>
+<dd>Each chunk is labeled with the heading it belongs to. Later, the graph looks for the chunk labeled "Remediate". That lookup is the reason section boundaries are not a matter of taste here.</dd>
 <dt><code>text: o.header ? `${rb.title}. ${rb.match}\n${piece}` : piece</code></dt>
 <dd>Optionally, each chunk is prefixed with the runbook's title and match line, so that a chunk such as the Verify section still says which fault it is about.</dd>
 <dt><code>symptoms: rb.symptoms, match: rb.match, action: rb.action, ...</code></dt>
 <dd>The front matter travels with every chunk as metadata. A search hit therefore carries everything the grader and the policy need, and the Markdown file is not read again at query time.</dd>
 </dl>
 
-Chunking advice is usually given as a number of characters. Here it was measured. Each of five variants was indexed and queried with the {{R.chunk.rows[0].of}} known states from the labelled set, with no symptom filter, so that the embedding had to do all the work. A hit at 1 means the right runbook's chunk ranked first; a hit at 3 means the right runbook was among the first three runbooks.
+Chunking advice is usually given as a number of characters. Here it was measured. Each of five variants was indexed and queried with the {{R.chunk.rows[0].of}} known states from the labeled set, with no symptom filter, so that the embedding had to do all the work. A hit at 1 means the right runbook's chunk ranked first; a hit at 3 means the right runbook was among the first three runbooks.
 
 @py
 rows = [(esc(r.variant), r.chunks, r.mean_chars, f"{r.hit_at_1} of {r.of}", f"{r.hit_at_3} of {r.of}") for r in R.chunk.rows]
@@ -67,7 +67,7 @@ emit(table(["Variant", "Chunks", "Mean characters", "Hit at 1", "Hit at 3"], row
            caption="Embedding model: " + R.chunk.model + ". Measured by scripts/60-bench.sh chunking."))
 @end
 
-The result that drove the design is not in the hit columns. With fixed-size chunks the system returned the right runbook and an empty remediation. A 600-character chunk begins in one section and ends in the next, so its label is whichever heading the pattern finds first, and for several runbooks no chunk ended up labelled "Remediate". Retrieval quality was fine and the pipeline was broken. Cutting at section boundaries first is what fixed it. How to notice next time: test the field that the next stage reads, not only the ranking.
+The result that drove the design is not in the hit columns. With fixed-size chunks the system returned the right runbook and an empty remediation. A 600-character chunk begins in one section and ends in the next, so its label is whichever heading the pattern finds first, and for several runbooks no chunk ended up labeled "Remediate". Retrieval quality was fine and the pipeline was broken. Cutting at section boundaries first is what fixed it. Test the exact fields the downstream stage reads, not only retrieval ranking.
 
 The second finding is less comfortable. Prefixing each chunk with the title and match line, a common recommendation, lowered hits at 1 from {{chk("one chunk per section").hit_at_1}} to {{chk("per section + title").hit_at_1}}. A likely reason is that the prefix makes all five chunks of a runbook resemble each other and resemble any query that shares a word with the title, which blurs exactly the distinction that the Recognise section alone made sharply. The shipped index does use the prefix, and in the real pipeline, with the symptom filter, the right runbook ranked first in {{R.dec.retrieval_top1}} of {{R.dec.known}} cases and was among the candidates in {{R.dec.retrieval_recall}} of {{R.dec.known}}. Since the grader sees three candidates, the pipeline depends on the hit at 3, which is {{chk("per section + title").hit_at_3}} of {{chk("per section + title").of}} for every variant. So the prefix costs nothing measurable end to end on this corpus, and it earns nothing either. On a larger corpus, <code>ingest.mjs --no-header</code> is the variant to measure first.
 
@@ -83,7 +83,7 @@ The second finding is less comfortable. Prefixing each chunk with the title and 
 <dt><code>for (let i = 0; i &lt; texts.length; i += 16)</code></dt>
 <dd>Documents are embedded sixteen at a time. A batch is faster than sixteen single calls and keeps memory bounded on a large corpus.</dd>
 <dt><code>{ pooling: "mean", normalize: true }</code></dt>
-<dd>The model produces one vector per token. Mean pooling averages them into one vector per text. Normalising scales that vector to length 1, after which the cosine similarity of two texts is simply their dot product. The search below depends on that.</dd>
+<dd>The model produces one vector per token. Mean pooling averages them into one vector per text. Normalizing scales that vector to length 1, after which the cosine similarity of two texts is simply their dot product. The search below depends on that.</dd>
 </dl>
 
 ### s-search | Vector search, sized to the problem
@@ -96,7 +96,7 @@ The second finding is less comfortable. Prefixing each chunk with the title and 
 <dt><code>if (chunk.kind !== kind || (symptom &amp;&amp; !chunk.symptoms.includes(symptom))) return;</code></dt>
 <dd>The filter runs before any arithmetic. A structured fact, the symptom that Kubernetes reported, removes most runbooks from consideration. Similarity is only asked to rank what remains. When a fact is available as a field, filter on the field and let the embedding handle what only text can say.</dd>
 <dt><code>dot += (v[j] ?? 0) * (queryVector[j] ?? 0);</code></dt>
-<dd>Cosine similarity as a dot product, valid because both vectors are normalised. For 40 chunks of 384 numbers this loop is about fifteen thousand multiplications.</dd>
+<dd>Cosine similarity as a dot product, valid because both vectors are normalized. For 40 chunks of 384 numbers this loop is about fifteen thousand multiplications.</dd>
 <dt><code>hits.sort(...).slice(0, k)</code></dt>
 <dd>An exact search: every chunk is compared. At this size an approximate index would be slower to set up than the scan is to run.</dd>
 </dl>
@@ -111,7 +111,7 @@ The same function has a second branch that uses [[qdrant|Qdrant]] through LangCh
 
 <dl class="walk">
 <dt><code>if (s.symptom &amp;&amp; s.candidates.length === 1) return { ..., probability: 1, via: "structural" };</code></dt>
-<dd>If exactly one runbook is filed under the symptom, there is nothing to choose. Kubernetes has already named the fault in a status field, and asking a model could only add doubt to a fact. In the labelled set {{R.dec.structural}} of {{R.dec.known}} known cases are decided here, with no model call.</dd>
+<dd>If exactly one runbook is filed under the symptom, there is nothing to choose. Kubernetes has already named the fault in a status field, and asking a model could only add doubt to a fact. In the labeled set {{R.dec.structural}} of {{R.dec.known}} known cases are decided here, with no model call.</dd>
 <dt><code>for (const c of s.candidates) criteria[c.id] = c.match;</code></dt>
 <dd>The options are built from the candidates: runbook id as the key, match line as the description.</dd>
 <dt><code>criteria.none = "None of these";</code></dt>

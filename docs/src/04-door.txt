@@ -4,7 +4,7 @@
 
 An agent that can run <code>kubectl</code> can do whatever its credential allows, and what it decides to do depends on text it has read. The usual response is to write careful instructions. Instructions are advice. The design here follows a rule that is stricter: an action that must never happen is an action that does not exist anywhere the agent can reach.
 
-The [[mcp|Model Context Protocol]] is a good place to apply that rule. It standardises one thing: a server publishes tools, each with a name, a description and a JSON Schema for its arguments, and a client calls them over JSON-RPC. The protocol says nothing about what a tool may do, and that is the opening. In this system the MCP server named kube-ops is the only process that holds a Kubernetes credential, it offers ten tools, none of them deletes anything, and each write passes a stack of checks that are code, not prompt. The failure this prevents has a name, the [[confused-deputy|confused deputy]]: a program with authority that is tricked into using it on behalf of someone without any.
+The [[mcp|Model Context Protocol]] is a good place to apply that rule. It standardizes one thing: a server publishes tools, each with a name, a description and a JSON Schema for its arguments, and a client calls them over JSON-RPC. The protocol says nothing about what a tool may do, and that is the opening. In this system the MCP server named kube-ops holds the only credential that can change the cluster; it offers eleven tools, none of them deletes anything, and each write passes a stack of checks that are code, not prompt. The failure this prevents has a name, the [[confused-deputy|confused deputy]]: a program with authority that is tricked into using it on behalf of someone without any.
 
 The checks are stacked so that each one still holds if the one above it is bypassed.
 
@@ -84,9 +84,9 @@ RBAC cannot express "at most three times in ten minutes" or "not above 256 Mi". 
 <dt><code>guard(a.namespace, a.deployment);</code></dt>
 <dd>First statement of every write. It throws on a violation, and the MCP SDK turns a thrown error into a tool result marked as an error, which the caller sees as a refusal with the reason.</dd>
 <dt><code>const dryRun = a.dry_run || config.shadow;</code></dt>
-<dd>Two ways to ask for a rehearsal. A caller can set <code>dry_run</code> for one call, or the operator can start the server with <code>SHADOW=1</code>, which forces it for every call. In both cases the request goes to the API server with <code>?dryRun=All</code>: a [[dry-run|server-side dry run]] is validated, admitted and authorised like a real request and then not stored. Shadow mode is how this system should spend its first weeks on a real cluster: it decides everything, records everything and changes nothing.</dd>
+<dd>Two ways to ask for a rehearsal. A caller can set <code>dry_run</code> for one call, or the operator can start the server with <code>SHADOW=1</code>, which forces it for every call. In both cases the request goes to the API server with <code>?dryRun=All</code>: a [[dry-run|server-side dry run]] is validated, admitted and authorized like a real request and then not stored. Shadow mode is how this system should spend its first weeks on a real cluster: it decides everything, records everything and changes nothing.</dd>
 <dt><code>await ops.annotate(a.namespace, a.deployment, { action, fingerprint, at })</code></dt>
-<dd>After a real write, the Deployment gets an annotation <code>oncall.holsti/last-action</code> with the action, the incident fingerprint and the time; the same patch removes <code>oncall.rr/last-action</code>, the key an older release wrote, so the two can never disagree. The audit trail lives on the object that was changed, where <code>kubectl describe</code> shows it to whoever wonders why the revision moved.</dd>
+<dd>After a real write, the Deployment gets an annotation <code>oncall.holsti/last-action</code> with the action, the incident fingerprint and the time. The audit trail lives on the object that was changed, where <code>kubectl describe</code> shows it to whoever wonders why the revision moved.</dd>
 <dt><code>if (a.memory_mi &gt; config.maxMemoryMi) throw ...</code></dt>
 <dd>The memory ceiling, inside the one tool it applies to. The tool's description, which a language model reads, states the same number, but the description is a courtesy and this line is the limit.</dd>
 </dl>
@@ -161,7 +161,7 @@ emit(table(["Caller", "Tools listed"], [
 ? What does starting the server with <code>SHADOW=1</code> do to a rollback request?
 - It is rejected before reaching Kubernetes :: It is sent. The value of shadow mode is that the real API server evaluates the real request.
 - It is queued until a person approves it :: There is no approval queue in this design.
-+ It is sent to the API server as a dry run: validated and authorised, then not stored :: The decision, the patch and the permission check are all exercised; only persistence is skipped, and no audit annotation is written.
++ It is sent to the API server as a dry run: validated and authorized, then not stored :: The decision, the patch and the permission check are all exercised; only persistence is skipped, and no audit annotation is written.
 ? The reason agent connects to the same MCP server as the swarm. What stops it from calling <code>rollout_undo</code>?
 - Its instructions tell it not to :: They do, and that is the weakest of the protections, not the one that holds.
 + It does not hold the operator token, so the server builds it a tool list without any write tool :: The tool is not refused, it is absent. A call to it gets "tool not found" from the SDK.

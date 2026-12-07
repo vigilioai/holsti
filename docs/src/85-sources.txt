@@ -41,4 +41,4 @@ Background for the sentinels, the breaker, the calibration, the dead man's switc
 <li><a href="https://docs.k3s.io/installation/requirements?os=debian">K3s documentation, Requirements</a>: the ports a k3s node listens on and the ufw rules for its pod and service networks.</li>
 </ul>
 
-The APIs of the SDKs were taken from the installed packages at the versions pinned in <code>ts/package.json</code>, and every behaviour described was exercised by the code in this package. The optional <code>--k8s-docs</code> ingestion fetches pages of the Kubernetes documentation, which is published under CC BY 4.0. All measurements are this project's own; the files are in <code>bench/results/</code>.
+The APIs of the SDKs were taken from the installed packages at the versions pinned in <code>ts/package.json</code>, and every behavior described was exercised by the code in this package. The optional <code>--k8s-docs</code> ingestion fetches pages of the Kubernetes documentation, which is published under CC BY 4.0. All measurements are this project's own; the files are in <code>bench/results/</code>.

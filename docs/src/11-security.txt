@@ -8,7 +8,7 @@ An automation that changes production has to be judged by its failures. There ar
 emit(table(["What goes wrong", "What stops it", "Evidence", "What remains"], [
  ("The decision model matches the wrong runbook",
   "A floor per runbook, calibrated on a shadow replay; the policy's preconditions; only reversible actions exist",
-  inline(f"No wrong action on clean cases of {R.cal.holdout_cases} held-out replay cases, nor on the labelled set (((s-calibrate)), ((s-threshold)))"),
+  inline(f"No wrong action on clean cases of {R.cal.holdout_cases} held-out replay cases, nor on the labeled set (((s-calibrate)), ((s-threshold)))"),
   "The replay cases were written for the purpose, not taken from a real cluster"),
  ("A log line addresses the agent",
   "The guard on both paths; no language model on the reflex path; no write tools on the reason path",
@@ -32,8 +32,6 @@ emit(table(["What goes wrong", "What stops it", "Evidence", "What remains"], [
   "The watcher shares the node's fate on one node; its page is a log line someone must route"),
 ]))
 @end
-
-The fourth column is the honest one. Nothing in it is hidden by a later paragraph.
 
 ### s-tokens | Two tokens and a comparison that takes constant time
 
@@ -122,9 +120,9 @@ kubectl -n oncall run probe --rm -it --restart=Never --image=busybox:1.36 \
 
 ### s-residual | What is not defended
 
-The thresholds were chosen on the data they are reported on. The guard's margin is narrow and a line can hide among others. The action budget forgets on restart. The tokens are shared secrets over plain HTTP. Kubernetes Secrets are base64, not encryption, unless the cluster encrypts them at rest. The npm dependency tree is {{R.build.npm_packages}} packages that were pinned by a lock file and not audited one by one. And the language model, on the machine where it will finally run, executes code from its model repository.
+The {{R.cal.cases}}-case shadow replay was synthesized by the same author as the runbooks rather than drawn from a production cluster, and the smaller {{R.dec.cases}}-case decision set was tuned on itself. The guard's margin is narrow and a line can hide among others. The action budget forgets on restart. The tokens are shared secrets over plain HTTP. Kubernetes Secrets are base64, not encryption, unless the cluster encrypts them at rest. The npm dependency tree is {{R.build.npm_packages}} packages that were pinned by a lock file and not audited one by one. And the language model, on the machine where it will finally run, executes code from its model repository.
 
-None of these is unusual, and each has a standard remedy. They are listed because the measure of a design like this is not the number of defences. It is whether the worst case is small when a defence fails, and here the worst case is bounded by things that are not probabilistic: operations that do not exist, a Role with one verb, and a budget.
+None of these is unusual, and each has a standard remedy. They are listed because the measure of a design like this is not the number of defenses. It is whether the worst case is small when a defense fails, and here the worst case is bounded by things that are not probabilistic: operations that do not exist, a Role with one verb, and a budget.
 
 ### s-quiz-security | Check
 
@@ -139,6 +137,6 @@ None of these is unusual, and each has a standard remedy. They are listed becaus
 + It executes Python from the model repository, so it is the pod that should be least able to contact the outside :: The model is fetched in advance by a script a person runs and can inspect; the pod then runs offline.
 ? Which of these limits is not probabilistic?
 - The class threshold :: It is a cut on a model's probability and can be wrong in both directions.
-- The injection guard :: It is a model's judgement with a narrow margin.
+- The injection guard :: It is a model's judgment with a narrow margin.
 + The absence of any delete operation in the tools and in the Role :: No input changes what code exists or what a Role allows. That is why the worst case is bounded even when both models are wrong.
 @end

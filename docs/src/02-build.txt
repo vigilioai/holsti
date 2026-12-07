@@ -38,7 +38,7 @@ tree = """holsti/
                            as Slurm jobs or as containers
   .github/workflows/       rebuilds this page; builds it for each release
   bench/                   benchmark harnesses, replay/, gpu/, results/
-  fixtures/                labelled states for the decision benchmark and
+  fixtures/                labeled states for the decision benchmark and
                            the shadow replay; the novel fault's evidence
   docs/                    this tutorial, its generator, fonts/, images/"""
 import pathlib
@@ -75,8 +75,8 @@ The build needs Node 22.12 or newer, Rust through rustup, Python 3 and network a
 <dd>A banner for the log. When a build fails forty lines down, the last banner says which of the seven steps it was.</dd>
 <dt><code>index_summary() { python3 -c '...'; }</code></dt>
 <dd>The ingest step prints one long line of JSON. This function turns it into a short sentence for the log. It reads standard input, so it is used at the end of a pipe, and with <code>pipefail</code> a failure of the step before the pipe still stops the build.</dd>
-<dt><code>MUSL=x86_64-unknown-linux-musl</code></dt>
-<dd>The Rust target that links against [[musl|musl]] and produces a fully static binary. The two shipped Rust programs are built twice: once for the host, which is what the benchmarks time, and once static, which is what goes into the container image and into the Lambda package.</dd>
+<dt><code>MUSL=x86_64-unknown-linux-musl</code> and <code>MUSL_BUILD</code></dt>
+<dd>The Rust target that links against [[musl|musl]] and produces a fully static binary. On Linux x86_64 (and whenever <code>IMAGES=1</code> or <code>MUSL_BUILD=1</code> is set), the two shipped Rust programs are built twice: once for the host, which is what the benchmarks time, and once static, which goes into the container image and the Lambda package. On macOS or non-x86_64 Linux, <code>MUSL_BUILD</code> defaults to 0 so local builds and tests finish without a Linux cross-linker.</dd>
 </dl>
 
 @code build.sh :: step "1/7 toolchain" :: ^fi$
@@ -87,7 +87,7 @@ The build needs Node 22.12 or newer, Rust through rustup, Python 3 and network a
 <dt><code>cargo test --release --quiet 2&gt;&amp;1 | grep -E ... || true</code></dt>
 <dd>Runs the Rust unit tests and keeps only the summary lines. The <code>|| true</code> is there because grep exits non-zero when it prints nothing, and the next line would catch a real failure anyway: <code>cargo build</code> on code whose tests do not compile fails. The output in ((s-build-output)) shows one such line per crate.</dd>
 <dt><code>cargo build --release --quiet</code></dt>
-<dd>The host build. The release profile in <code>rust/Cargo.toml</code> sets <code>opt-level = 3</code>, <code>lto = "fat"</code>, <code>codegen-units = 1</code>, <code>panic = "abort"</code> and <code>strip = true</code>. Whole-program optimisation and one code generation unit cost build time and buy a smaller, faster binary; aborting on panic removes the unwinding tables; stripping removes symbols. For a program whose reason to exist is start-up time and size, all four are the right trade.</dd>
+<dd>The host build. The release profile in <code>rust/Cargo.toml</code> sets <code>opt-level = 3</code>, <code>lto = "fat"</code>, <code>codegen-units = 1</code>, <code>panic = "abort"</code> and <code>strip = true</code>. Whole-program optimization and one code generation unit cost build time and buy a smaller, faster binary; aborting on panic removes the unwinding tables; stripping removes symbols. For a program whose reason to exist is start-up time and size, all four are the right trade.</dd>
 <dt><code>rustup target list --installed | grep -q "$MUSL" || rustup target add "$MUSL"</code></dt>
 <dd>Installs the static target once. A static binary has no dynamic loader step, so it starts in a <code>scratch</code> container that contains nothing else, and in a Lambda runtime whatever C library that runtime ships.</dd>
 </dl>
@@ -134,9 +134,9 @@ emit(pre("\n".join(lines), "IMAGES=1 ./build.sh", "build.json", kind="shell"))
 
 ### s-build-broke | What broke, and how each break shows itself
 
-<b>The agents image was {{R.imgbefore.size_reported_by_docker}}.</b> The bundles in it total about 15 MB. The rest was the embedding runtime's <code>node_modules</code>: one layer of {{R.imgbefore.node_modules_layer}}, of which a single CUDA provider library was 260 MB, in an image that never touches a GPU. After the three deletion lines the same image is {{R.build.agents_image_mb|.0f}} MB, and it still passes the offline embedding test. How to notice next time: <code>docker history</code> shows the size of each layer, and <code>du -sh node_modules/*</code> sorted by size names the package. Any dependency with native code deserves that look before it ships.
+<b>The agents image was {{R.imgbefore.size_reported_by_docker}}.</b> The bundles in it total about 15 MB. The rest was the embedding runtime's <code>node_modules</code>: one layer of {{R.imgbefore.node_modules_layer}}, of which a single CUDA provider library was 260 MB, in an image that never touches a GPU. After the three deletion lines the same image is {{R.build.agents_image_mb|.0f}} MB, and it still passes the offline embedding test. For any image carrying native dependencies, check layer sizes with <code>docker history</code> and <code>du -sh node_modules/*</code> before shipping.
 
-<b>Two versions of the A2A SDK.</b> The current <code>@a2a-js/sdk</code> is a 1.x release with a different API from the 0.3 line that ADK 2.4.0 depends on. Installing the newest one gives two copies in the tree and objects from one being handed to the other. The fix is the exact pin <code>"@a2a-js/sdk": "0.3.14"</code> in <code>package.json</code>. How to notice: <code>npm ls @a2a-js/sdk</code> should print one version.
+<b>Two versions of the A2A SDK.</b> The current <code>@a2a-js/sdk</code> is a 1.x release with a different API from the 0.3 line that ADK 2.4.0 depends on. Installing the newest one gives two copies in the tree and objects from one being handed to the other. The fix is the exact pin <code>"@a2a-js/sdk": "0.3.14"</code> in <code>package.json</code>. Verify with <code>npm ls @a2a-js/sdk</code>, which should print a single version.
 
 <b>The test runner and a directory.</b> <code>node --test dist/test/</code> fails on Node 22 when given a directory in this layout; it wants files or a glob. The test script names the file. It is a small thing that costs twenty minutes when the error message says "cannot find module" and the module is plainly there.
 

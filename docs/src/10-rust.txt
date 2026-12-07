@@ -2,7 +2,7 @@
 
 ### s-cold-method | What was measured, and a harness that lied
 
-A [[cold-start|cold start]] here is the time from asking the operating system to start a program until the program has produced its result and exited: for the intake function, read one 4 KB event from standard input, distil it, print the JSON. The files are already in the page cache, so the measurement is of the program and not of the disk. Each row below is the median of {{cs("intake: Rust binary").runs}} runs for the small programs and {{cs("service: MCP server, load only").runs}} for the services.
+A [[cold-start|cold start]] here is the time from asking the operating system to start a program until the program has produced its result and exited: for the intake function, read one 4 KB event from standard input, distill it, print the JSON. The files are already in the page cache, so the measurement is of the program and not of the disk. Each row below is the median of {{cs("intake: Rust binary").runs}} runs for the small programs and {{cs("service: MCP server, load only").runs}} for the services.
 
 The first version of the harness was a Python script that started each program itself and read the child's resource usage from the kernel. Its numbers looked reasonable, and one column was wrong.
 
@@ -19,7 +19,7 @@ A program that does nothing, <code>/bin/true</code>, was reported at {{cs0("floo
 
 The fix is the third Rust program in the package, and it is in the measurement tooling, not in the product.
 
-@code rust/crates/rusage/src/main.rs :: let t0 = Instant::now(); :: let cpu_us
+@code rust/crates/rusage/src/main.rs :: let t0 = Instant::now(); :: let maxrss_kb = ru.ru_maxrss;
 
 <dl class="walk">
 <dt><code>let t0 = Instant::now(); let status = Command::new(...).status(); let wall_us = t0.elapsed().as_micros();</code></dt>
@@ -27,7 +27,7 @@ The fix is the third Rust program in the package, and it is in the measurement t
 <dt><code>libc::getrusage(libc::RUSAGE_CHILDREN, &amp;mut ru)</code></dt>
 <dd>Asks the kernel what the finished child consumed: peak resident memory and CPU time in user and kernel mode. The helper has exactly one child, so the answer is that child's.</dd>
 <dt><code>ru.ru_maxrss</code></dt>
-<dd>Peak resident memory in kilobytes. The inherited floor is now the helper's own footprint. The helper is built static, so that floor is small, and running <code>/bin/true</code> through it shows how small: {{cs("floor: /bin/true (process only)").peak_rss_mb|.2f}} MB.</dd>
+<dd>Peak resident memory (kilobytes on Linux; bytes on macOS, where the helper divides by 1024). The inherited floor is now the helper's own footprint. The helper is built static on Linux, so that floor is small, and running <code>/bin/true</code> through it shows how small: {{cs("floor: /bin/true (process only)").peak_rss_mb|.2f}} MB.</dd>
 </dl>
 
 @code bench/coldstart.py :: def run_once(cmd, stdin_bytes, env, cwd): :: ^        out,$ +1
@@ -41,13 +41,13 @@ The fix is the third Rust program in the package, and it is in the measurement t
 <dd>The program's output is kept. Each row stores a digest of it, and the rows for the Rust and TypeScript intake show the same digest: the two were timed doing identical work.</dd>
 </dl>
 
-How to notice this class of error: include a control that should measure nothing. <code>/bin/true</code> at {{cs0("floor: /bin/true (process only)").peak_rss_mb}} MB was in the first results file from the start. It was the baseline row, and nobody questions a baseline until the number is absurd.
+Always include a no-op control in a benchmark. <code>/bin/true</code> at {{cs0("floor: /bin/true (process only)").peak_rss_mb}} MB was in the first results file from the start; nobody questions a baseline until the number is obviously absurd.
 
 ### s-intake-cold | One function, two languages
 
 @py
 names = [
- ("intake: Rust binary, static musl (the Lambda artefact)", "Rust, static (the Lambda artefact)", 0),
+ ("intake: Rust binary, static musl (the Lambda artefact)", "Rust, static (the Lambda artifact)", 0),
  ("intake: Rust binary", "Rust, dynamically linked", 0),
  ("intake: Node, esbuild bundle", "Node, esbuild bundle", 1),
  ("intake: Node, bundle + compile cache", "Node, bundle + compile cache", 1),
@@ -156,7 +156,7 @@ emit(hbar([(label, cs(n).p50_ms, 1) for n, label in pk] + [("node with no import
 
 Importing ADK alone takes {{cs("import: @google/adk").p50_ms|.0f}} ms. The bundled reason agent, which contains ADK and three other SDKs, starts in {{cs("service: reason agent (ADK + MCP + A2A), load only").p50_ms|.0f}} ms, less than the unbundled import of one of its parts. That is what bundling buys at this size: one file read and parsed, where the unbundled package is hundreds of files that Node has to find, open and link one by one.
 
-These numbers are the reason the embedding library is imported lazily (((s-embed))), and the reason the reflex swarm does not use an agent framework at all. An agent that is one function needs no framework, and not importing one is the cheapest optimisation in the package.
+These numbers are the reason the embedding library is imported lazily (((s-embed))), and the reason the reflex swarm does not use an agent framework at all. An agent that is one function needs no framework, and not importing one is the cheapest optimization in the package.
 
 ### s-rust-rule | Where Rust has to be, and where it does not
 
@@ -188,7 +188,7 @@ Everywhere else TypeScript is the right tool, and the reason is the same each ti
 
 @quiz
 ? An empty Node program takes about {{cs("floor: node -e '' (runtime only)").p50_ms|.0f}} ms to start and the bundled intake about {{cs("intake: Node, esbuild bundle").p50_ms|.0f}} ms. What follows?
-- The handler should be optimised until it reaches the floor :: The handler's own share is the small difference between the two numbers. Removing all of it would not reach the Rust figure.
+- The handler should be optimized until it reaches the floor :: The handler's own share is the small difference between the two numbers. Removing all of it would not reach the Rust figure.
 + Most of the TypeScript cold start is the runtime, which no change to the handler can remove :: The runtime's start is a fixed cost per process. Where that cost is paid often, the remedy is a program without a runtime, not a better handler.
 - Bundling was done incorrectly :: The unbundled output measured the same; at two kilobytes there is nothing for bundling to save.
 ? The first harness reported the Rust binary's peak memory at {{cs0("intake: Rust binary").peak_rss_mb}} MB. What was actually being reported?
@@ -197,7 +197,7 @@ Everywhere else TypeScript is the right tool, and the reason is the same each ti
 + The footprint of the Python interpreter that forked the child, which Linux carries across exec as the child's high-water mark :: The clue was the control: a program that does nothing reported the same figure.
 ? Why do the agents stay in TypeScript although the Rust intake starts {{cs("intake: Node, esbuild bundle").p50_ms / cs("intake: Rust binary, static musl (the Lambda artefact)").p50_ms|.0f}} times faster than its TypeScript twin?
 - Rust cannot make HTTP requests :: The gateway in this package is a Rust HTTP client and server.
-+ An agent's start-up is paid once per pod and its running time is dominated by waiting for models, so the language changes nothing a user would notice, while the SDKs exist for TypeScript :: Optimising a part that is a thousandth of the total buys nothing and costs the ecosystem.
++ An agent's start-up is paid once per pod and its running time is dominated by waiting for models, so the language changes nothing a user would notice, while the SDKs exist for TypeScript :: Optimizing a part that is a thousandth of the total buys nothing and costs the ecosystem.
 - TypeScript uses less memory :: It uses more, as every table in this chapter shows.
 ? The compile cache cut the reason agent's start by {{100 * (1 - cs("service: reason agent (ADK + MCP + A2A), load only + compile cache").p50_ms / cs("service: reason agent (ADK + MCP + A2A), load only").p50_ms)|.0f}} % and did nothing for the intake script. Why the difference?
 + The cache saves compilation, and a four-megabyte bundle has a great deal to compile where a two-kilobyte script has almost none :: A technique's benefit is proportional to the cost it removes. Measure before adopting it everywhere.
