@@ -79,7 +79,7 @@ The build needs Node 22.12 or newer, Rust through rustup, Python 3 and network a
 <dd>The Rust target that links against [[musl|musl]] and produces a fully static binary. The two shipped Rust programs are built twice: once for the host, which is what the benchmarks time, and once static, which is what goes into the container image and into the Lambda package.</dd>
 </dl>
 
-@code build.sh :: step "1/7 toolchain" :: cargo build --release --quiet --target
+@code build.sh :: step "1/7 toolchain" :: ^fi$
 
 <dl class="walk">
 <dt><code>node -e '...'</code></dt>

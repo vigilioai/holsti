@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "intake"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "lambda_runtime",
  "serde",
@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "rusage"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "libc",
 ]
@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "sift"
-version = "1.0.1"
+version = "1.0.2"
 
 [[package]]
 name = "slab"
@@ -1013,7 +1013,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "vllm-gate"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "axum",
  "futures-util",

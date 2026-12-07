@@ -4,9 +4,9 @@
 # access to npm, crates.io and huggingface.co. Nothing is installed
 # system-wide.
 #
-#   ./build.sh              build and test everything
-#   MUSL_BUILD=1 ./build.sh also build static Linux musl binaries
-#   IMAGES=1 ./build.sh     also build the two container images (needs Docker)
+#   ./build.sh            build and test everything
+#   MUSL_BUILD=1 ./build.sh  also build static Linux musl binaries
+#   IMAGES=1 ./build.sh   also build the two container images (needs Docker)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
@@ -21,23 +21,17 @@ print(d["chunks"], "chunks,", d["dims"], "dimensions,",
 HOST_OS="$(uname -s)"
 HOST_ARCH="$(uname -m)"
 MUSL=x86_64-unknown-linux-musl
-# Build static Linux musl binaries by default on Linux x86_64 (and whenever
-# IMAGES=1 is set, since rust.Dockerfile packages them). On macOS or non-x86_64
-# Linux, default to host release binaries unless MUSL_BUILD=1 is set.
+# Build static Linux musl binaries by default on Linux x86_64 (and when
+# building container images). Override with MUSL_BUILD=0 or MUSL_BUILD=1.
 if [ -z "${MUSL_BUILD:-}" ]; then
-  if [ "$HOST_OS" = "Linux" ] && [ "$HOST_ARCH" = "x86_64" ]; then
-    MUSL_BUILD=1
-  elif [ "${IMAGES:-0}" = "1" ]; then
-    MUSL_BUILD=1
-  else
-    MUSL_BUILD=0
-  fi
+  case "$HOST_OS/$HOST_ARCH/${IMAGES:-0}" in
+    Linux/x86_64/*|*/*/1) MUSL_BUILD=1 ;;
+    *) MUSL_BUILD=0 ;;
+  esac
 fi
-if [ "$MUSL_BUILD" = "1" ]; then
-  OUT="rust/target/$MUSL/release"
-else
-  OUT="rust/target/release"
-fi
+MUSL_DIR="rust/target/$MUSL/release"
+HOST_DIR="rust/target/release"
+OUT="$([ "$MUSL_BUILD" = "1" ] && echo "$MUSL_DIR" || echo "$HOST_DIR")"
 
 step "1/7 toolchain"
 node -e '
@@ -48,11 +42,9 @@ node -e '
   }'
 echo "node $(node -v), $(cargo --version), $(python3 --version)"
 
-if [ "$MUSL_BUILD" = "1" ]; then
-  step "2/7 rust: unit tests, host build, static build"
-else
-  step "2/7 rust: unit tests, host build"
-fi
+STEP2="2/7 rust: unit tests, host build"
+[ "$MUSL_BUILD" = "1" ] && STEP2="$STEP2, static build"
+step "$STEP2"
 (cd rust && cargo test --release --quiet 2>&1 \
   | grep -E "^test result|FAILED|panicked" \
   | sed -E 's/; [0-9]+ ignored.*//' || true)
@@ -64,7 +56,7 @@ if [ "$MUSL_BUILD" = "1" ]; then
     || rustup target add "$MUSL"
   (cd rust && cargo build --release --quiet --target "$MUSL")
 else
-  echo "skipping static $MUSL build on $HOST_OS/$HOST_ARCH (set MUSL_BUILD=1 to cross-compile)"
+  echo "skipping static $MUSL on $HOST_OS/$HOST_ARCH (set MUSL_BUILD=1)"
 fi
 
 step "3/7 typescript: install, type-check, compile, bundle, unit tests"
@@ -87,7 +79,7 @@ if [ "$MUSL_BUILD" = "1" ]; then
   mkdir -p dist/lambda/intake-rust
   cp "$OUT/intake" dist/lambda/intake-rust/bootstrap
 else
-  echo "skipping dist/lambda/intake-rust/bootstrap (needs static $MUSL build)"
+  echo "skipping intake-rust Lambda package (needs static $MUSL)"
 fi
 
 step "7/7 artifacts"
