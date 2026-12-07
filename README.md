@@ -11,6 +11,13 @@ Most decisions that keep an industrial operation running around the clock, in a 
 
 Holsti is a reference design and working implementation for Kubernetes on-call triage against a stand-in trading stack. A CPU decision model (`Von 1.3`) matches distilled evidence to Markdown runbooks, a guarded MCP server applies bounded writes under a least-privilege RBAC `Role`, and unseen faults escalate to a read-only LLM agent. Most of the system is TypeScript, with three small Rust programs where measurements demanded them: a front door for alert bursts (`intake`), a proxy in front of vLLM (`vllm-gate`), and a helper that measures cold starts (`rusage`).
 
+42-second silent walkthrough (14 live k3s scenarios and RTX 3060 GPU benchmark):
+
+
+https://github.com/user-attachments/assets/dd91d454-50e8-4e8a-b2a5-89e0595b3884
+
+
+
 **Read the full interactive tutorial and measured benchmarks:** [vigilioai.github.io/holsti](https://vigilioai.github.io/holsti/) (also committed at `docs/holsti-tutorial.html` and attached to each [release](../../releases/latest) for offline viewing).
 
 ## Architecture
