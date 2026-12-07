@@ -231,7 +231,23 @@ export function buildServer(mayWrite = true): McpServer {
   return server;
 }
 
+const listenHost = process.env.LISTEN_HOST ?? "127.0.0.1";
+
+export function assertSafeMcpListen(
+  host = listenHost,
+  token = config.mcpWriteToken,
+): void {
+  const loopback =
+    host === "127.0.0.1" || host === "localhost" || host === "::1";
+  if (!token && !loopback)
+    throw new Error(
+      "refusing to serve kube-ops MCP on a non-loopback address " +
+        "without MCP_WRITE_TOKEN",
+    );
+}
+
 export function serve(port: number): ReturnType<typeof createServer> {
+  assertSafeMcpListen();
   return createServer(async (req, res) => {
     if (req.url === "/healthz") {
       res.writeHead(200).end("ok");
@@ -261,7 +277,7 @@ export function serve(port: number): ReturnType<typeof createServer> {
     } catch (e) {
       if (!res.headersSent) res.writeHead(500).end(String(e));
     }
-  }).listen(port);
+  }).listen(port, listenHost);
 }
 
 if (

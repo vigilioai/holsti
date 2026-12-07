@@ -17,9 +17,10 @@ const WAITING_FAULTS = new Set([
 const NOT_READY_GRACE_SEC = 20;
 const age = (iso?: string): number =>
   iso ? (Date.now() - Date.parse(iso)) / 1000 : 0;
-const pods = (ns: string): string => `/api/v1/namespaces/${ns}/pods`;
+const seg = encodeURIComponent;
+const pods = (ns: string): string => `/api/v1/namespaces/${seg(ns)}/pods`;
 const apps = (ns: string, kind: string): string =>
-  `/apis/apps/v1/namespaces/${ns}/${kind}`;
+  `/apis/apps/v1/namespaces/${seg(ns)}/${kind}`;
 
 export interface Unhealthy {
   namespace: string;
@@ -125,7 +126,10 @@ export async function podLogs(
     `tailLines=${tail}${previous ? "&previous=true" : ""}` +
     (sinceSec > 0 ? `&sinceSeconds=${sinceSec}` : "");
   try {
-    return await kube<string>("GET", `${pods(namespace)}/${pod}/log?${q}`);
+    return await kube<string>(
+      "GET",
+      `${pods(namespace)}/${seg(pod)}/log?${q}`,
+    );
   } catch (e) {
     if (e instanceof KubeError && e.status === 400) return "";
     throw e;
@@ -138,7 +142,8 @@ export async function podEvents(
 ): Promise<string[]> {
   const list = await kube(
     "GET",
-    `/api/v1/namespaces/${namespace}/events?fieldSelector=involvedObject.name%3D${pod}`,
+    `/api/v1/namespaces/${seg(namespace)}/events?fieldSelector=` +
+      seg(`involvedObject.name=${pod}`),
   );
   const seen = new Set<string>();
   for (const e of list.items ?? [])
@@ -187,7 +192,7 @@ export async function describe(
   podName: string,
   reasonHint = "",
 ): Promise<Evidence> {
-  const pod = await kube("GET", `${pods(namespace)}/${podName}`);
+  const pod = await kube("GET", `${pods(namespace)}/${seg(podName)}`);
   const cs = pod.status?.containerStatuses?.[0];
   const container = pod.spec?.containers?.[0];
   const workload = workloadOf(pod);
@@ -247,7 +252,7 @@ export async function rolloutStatus(
 ): Promise<{ done: boolean; ready: number; want: number }> {
   const d = await kube(
     "GET",
-    `${apps(namespace, "deployments")}/${deployment}`,
+    `${apps(namespace, "deployments")}/${seg(deployment)}`,
   );
   const want = d.spec?.replicas ?? 1;
   const st = d.status ?? {};
@@ -278,7 +283,7 @@ export async function rolloutUndo(
   delete template.metadata?.labels?.["pod-template-hash"];
   await kube(
     "PATCH",
-    `${apps(namespace, "deployments")}/${deployment}${dry(dryRun)}`,
+    `${apps(namespace, "deployments")}/${seg(deployment)}${dry(dryRun)}`,
     [{ op: "replace", path: "/spec/template", value: template }],
     "application/json-patch+json",
   );
@@ -304,7 +309,7 @@ export async function rolloutRestart(
   };
   await kube(
     "PATCH",
-    `${apps(namespace, "deployments")}/${deployment}${dry(dryRun)}`,
+    `${apps(namespace, "deployments")}/${seg(deployment)}${dry(dryRun)}`,
     patch,
     STRATEGIC,
   );
@@ -319,7 +324,7 @@ export async function setMemoryLimit(
 ): Promise<string> {
   const dep = await kube(
     "GET",
-    `${apps(namespace, "deployments")}/${deployment}`,
+    `${apps(namespace, "deployments")}/${seg(deployment)}`,
   );
   const name = dep.spec.template.spec.containers[0].name;
   const patch = {
@@ -335,7 +340,7 @@ export async function setMemoryLimit(
   };
   await kube(
     "PATCH",
-    `${apps(namespace, "deployments")}/${deployment}${dry(dryRun)}`,
+    `${apps(namespace, "deployments")}/${seg(deployment)}${dry(dryRun)}`,
     patch,
     STRATEGIC,
   );
@@ -363,7 +368,7 @@ export async function annotate(
   };
   await kube(
     "PATCH",
-    `${apps(namespace, "deployments")}/${deployment}`,
+    `${apps(namespace, "deployments")}/${seg(deployment)}`,
     patch,
     STRATEGIC,
   );

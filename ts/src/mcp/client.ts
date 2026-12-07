@@ -7,18 +7,24 @@ import { VERSION } from "../version.js";
 let session: Promise<Client> | undefined;
 
 function connect(): Promise<Client> {
-  session ??= (async () => {
-    const client = new Client({ name: "reflex-swarm", version: VERSION });
-    const headers: Record<string, string> = {};
-    if (config.mcpWriteToken)
-      headers.authorization = `Bearer ${config.mcpWriteToken}`;
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(config.mcpUrl), {
-        requestInit: { headers },
-      }),
-    );
-    return client;
-  })();
+  if (!session) {
+    session = (async () => {
+      const client = new Client({ name: "reflex-swarm", version: VERSION });
+      const headers: Record<string, string> = {};
+      if (config.mcpWriteToken)
+        headers.authorization = `Bearer ${config.mcpWriteToken}`;
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(config.mcpUrl), {
+          requestInit: { headers },
+        }),
+      );
+      return client;
+    })();
+    // A failed first contact must not poison every later sweep.
+    session.catch(() => {
+      session = undefined;
+    });
+  }
   return session;
 }
 
@@ -42,7 +48,8 @@ export async function tool<T = any>(
 
 export async function closeMcp(): Promise<void> {
   if (session) {
-    await (await session).close();
+    const s = session;
     session = undefined;
+    await (await s).close().catch(() => undefined);
   }
 }

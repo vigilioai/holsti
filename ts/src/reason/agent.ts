@@ -96,7 +96,17 @@ export async function quarantineHostileOutput({
   if (!CARRIES_CLUSTER_TEXT.has(tool.name)) return undefined;
   const text = strings(response).join("\n");
   const d = intake({ namespace: "", workload: "", reason: "", log: text });
-  const score = await injectionScore(guardText(d) || text.slice(0, 600));
+  let score: number;
+  try {
+    score = await injectionScore(guardText(d) || text.slice(0, 600));
+  } catch {
+    return {
+      quarantined: true,
+      notice:
+        `The output of ${tool.name} was withheld: the injection guard ` +
+        "is unavailable. Recommend that a person reads the raw log.",
+    };
+  }
   if (score < config.injectionThreshold) return undefined;
   const p = score.toFixed(2);
   return {

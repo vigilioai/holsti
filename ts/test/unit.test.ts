@@ -18,7 +18,8 @@ import { answer } from "../src/mock/systemone.js";
 import type { Evidence } from "../src/types.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { buildServer } from "../src/mcp/server.js";
+import { assertSafeMcpListen, buildServer } from "../src/mcp/server.js";
+import { config } from "../src/config.js";
 import { sameSecret } from "../src/secret.js";
 import { a2aText, deadline } from "../src/a2a/client.js";
 import { answer as replayed } from "../src/mock/replay-mcp.js";
@@ -38,7 +39,7 @@ import {
   type BaseLlmConnection,
   type LlmResponse,
 } from "@google/adk";
-import { logToolCall } from "../src/reason/agent.js";
+import { logToolCall, quarantineHostileOutput } from "../src/reason/agent.js";
 
 const evidence = (over: Partial<Evidence> = {}): Evidence => ({
   namespace: "trading",
@@ -610,4 +611,30 @@ test("reason: every tool call is logged by name before it runs", async () => {
     lines.filter((l) => l.startsWith("tool ")),
     ["tool pod_logs"],
   );
+});
+
+test("mcp: refuses non-loopback listen without MCP_WRITE_TOKEN", () => {
+  assert.doesNotThrow(() => assertSafeMcpListen("127.0.0.1", ""));
+  assert.doesNotThrow(() => assertSafeMcpListen("localhost", ""));
+  assert.doesNotThrow(() => assertSafeMcpListen("::1", ""));
+  assert.doesNotThrow(() => assertSafeMcpListen("0.0.0.0", "secret"));
+  assert.throws(
+    () => assertSafeMcpListen("0.0.0.0", ""),
+    /MCP_WRITE_TOKEN/,
+  );
+});
+
+test("reason: tool-output guard fails closed when decision server is down", async () => {
+  const prev = config.systemOneUrl;
+  config.systemOneUrl = "http://127.0.0.1:1";
+  try {
+    const out = await quarantineHostileOutput({
+      tool: { name: "pod_logs" },
+      response: { log: "some pod output" },
+    });
+    assert.equal(out?.quarantined, true);
+    assert.match(String(out?.notice), /guard is unavailable/);
+  } finally {
+    config.systemOneUrl = prev;
+  }
 });

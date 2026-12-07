@@ -350,6 +350,21 @@ async fn chat(
     }
 }
 
+struct StreamGuard {
+    _permit: tokio::sync::OwnedSemaphorePermit,
+    gate: Arc<Gate>,
+    started: Instant,
+}
+
+impl Drop for StreamGuard {
+    fn drop(&mut self) {
+        self.gate
+            .m
+            .upstream_us
+            .fetch_add(self.started.elapsed().as_micros() as u64, Relaxed);
+    }
+}
+
 /// Streaming and sampled requests are not cached, but they still go out in
 /// canonical form and still count against the admission limit. The permit
 /// is held until the last byte of the stream has been relayed.
@@ -369,6 +384,11 @@ async fn stream_through(
     g.m.queue_us.fetch_add(waited.elapsed().as_micros() as u64, Relaxed);
     g.m.upstream_calls.fetch_add(1, Relaxed);
 
+    let guard = StreamGuard {
+        _permit: permit,
+        gate: g.clone(),
+        started: Instant::now(),
+    };
     let mut req = g
         .http
         .post(format!("{}/v1/chat/completions", g.upstream))
@@ -380,10 +400,13 @@ async fn stream_through(
     match req.send().await {
         Ok(resp) => {
             let status = resp.status();
+            if !status.is_success() {
+                g.m.upstream_errors.fetch_add(1, Relaxed);
+            }
             let content_type =
                 resp.headers().get(header::CONTENT_TYPE).cloned();
             let stream = resp.bytes_stream().map(move |chunk| {
-                let _held = &permit;
+                let _held = &guard;
                 chunk
             });
             let mut res = Response::new(Body::from_stream(stream));
