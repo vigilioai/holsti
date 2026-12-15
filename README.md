@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/holsti-logo-dark.svg">
-    <img src="docs/images/holsti-logo.svg" alt="Holsti" width="420">
+    <img src="docs/images/holsti-logo.svg" alt="Holsti" width="300">
   </picture>
 </p>
 
@@ -10,6 +10,13 @@
 Most decisions that keep an industrial operation running around the clock, in a factory, a trading system, or a compute cluster, need very little language AI. Deterministic monitors detect instability, runbooks define safe fixes, and a language model is consulted only for the rare failure nobody has seen before. Across fourteen synthetic fault scenarios (17 incidents) on a live Kubernetes cluster, **only 1 incident needed a language model**, and zero resources were deleted.
 
 Holsti is a reference design and working implementation for Kubernetes on-call triage against a stand-in trading stack. A CPU decision model (`Von 1.3`) matches distilled evidence to Markdown runbooks, a guarded MCP server applies bounded writes under a least-privilege RBAC `Role`, and unseen faults escalate to a read-only LLM agent. Most of the system is TypeScript, with three small Rust programs where measurements demanded them: a front door for alert bursts (`intake`), a proxy in front of vLLM (`vllm-gate`), and a helper that measures cold starts (`rusage`).
+
+| Measured property | Baseline / Direct | With Holsti | Proof & Repro |
+|---|---:|---:|---|
+| Live k3s fault suite (14 scenarios, 17 incidents) | Unbounded LLM writes | **16/17 on CPU, 1 read-only LLM, 0 deletes** | `bench/results/scenarios.json` · `scripts/50-eval.sh` |
+| vLLM prefix-cache hit rate (RTX 3060, Qwen3.5-4B FP8) | `0.0%` (direct) | **`74.6%`** (via `vllm-gate`) | `scripts/63-bench-vllm-prefix.sh` |
+| Local LLM median latency (`vllm-gate` canonical + single-flight) | `0.758 s` | **`0.299 s`** (`2.5x` faster, Rust proxy) | `rust/crates/vllm-gate` |
+| Failure & prompt-injection containment | Silent stall / cascading retries | **`44 s` dead man's switch · `p=0.45` cutoff (208 replays)** | `scripts/62-calibrate.sh` · `deploy/k8s/00-oncall-rbac.yaml` |
 
 41-second silent walkthrough (14 live k3s scenarios and RTX 3060 GPU benchmark):
 
@@ -79,7 +86,7 @@ scripts/30-inject.sh reset
 
 ## With a GPU
 
-The vLLM image is built on CUDA 13, so the GPU host needs NVIDIA driver 580 or newer; `scripts/00-prereqs.sh` checks it.
+The bundled vLLM image targets CUDA 13 (NVIDIA driver 580 or newer; `scripts/00-prereqs.sh` checks it). If you already run vLLM elsewhere, `rust/crates/vllm-gate` is a standalone Rust HTTP proxy with no CUDA dependency and can sit in front of any OpenAI-compatible vLLM endpoint directly.
 
 ```bash
 scripts/15-fetch-model.sh              # Qwen/Qwen3.5-4B into the pod's cache
