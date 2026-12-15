@@ -13,10 +13,10 @@ Holsti is a reference design and working implementation for Kubernetes on-call t
 
 | Measured property | Baseline / Direct | With Holsti | Proof & Repro |
 |---|---:|---:|---|
-| Live k3s fault suite (14 scenarios, 17 incidents) | Unbounded LLM writes | **16/17 on CPU, 1 read-only LLM, 0 deletes** | `bench/results/scenarios.json` · `scripts/50-eval.sh` |
-| vLLM prefix-cache hit rate (RTX 3060, Qwen3.5-4B FP8) | `0.0%` (direct) | **`74.6%`** (via `vllm-gate`) | `scripts/63-bench-vllm-prefix.sh` |
-| Local LLM median latency (`vllm-gate` canonical + single-flight) | `0.758 s` | **`0.299 s`** (`2.5x` faster, Rust proxy) | `rust/crates/vllm-gate` |
-| Failure & prompt-injection containment | Silent stall / cascading retries | **`44 s` dead man's switch · `p=0.45` cutoff (208 replays)** | `scripts/62-calibrate.sh` · `deploy/k8s/00-oncall-rbac.yaml` |
+| Live k3s fault suite (14 scenarios, 17 incidents) | Unbounded LLM writes | **16/17 on CPU, 1 read-only LLM, 0 deletes** | [`scenarios.json`](bench/results/scenarios.json) · [`50-eval.sh`](scripts/50-eval.sh) |
+| vLLM prefix-cache hit rate (RTX 3060, Qwen3.5-4B FP8) | `0.0%` (direct) | **`74.6%`** (via `vllm-gate`) | [`63-bench-vllm-prefix.sh`](scripts/63-bench-vllm-prefix.sh) |
+| Local LLM median latency (`vllm-gate` canonical + single-flight) | `0.758 s` | **`0.299 s`** (`2.5x` faster, Rust proxy) | [`vllm-gate`](rust/crates/vllm-gate) · [tutorial](https://vigilioai.github.io/holsti/) |
+| Failure & prompt-injection containment | Silent stall / cascading retries | **`44 s` dead man's switch · `p=0.45` cutoff (208 replays)** | [`62-calibrate.sh`](scripts/62-calibrate.sh) · [`00-oncall-rbac.yaml`](deploy/k8s/00-oncall-rbac.yaml) |
 
 41-second silent walkthrough (14 live k3s scenarios and RTX 3060 GPU benchmark):
 
